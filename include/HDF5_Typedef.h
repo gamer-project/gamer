@@ -602,6 +602,7 @@ struct InputPara_t
    double Gamma;
    double MolecularWeight;
    double MuNorm;
+   double ZSun;
    double IsoTemp;
    double MinMod_Coeff;
    int    MinMod_MaxIter;

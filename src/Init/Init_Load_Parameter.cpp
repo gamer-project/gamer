@@ -332,6 +332,7 @@ void Init_Load_Parameter()
 #  endif
    ReadPara->Add( "MOLECULAR_WEIGHT",           &MOLECULAR_WEIGHT,                0.6,             Eps_double,    NoMax_double   );
    ReadPara->Add( "MU_NORM",                    &MU_NORM,                        -1.0,             NoMin_double,  NoMax_double   );
+   ReadPara->Add( "Z_SUN",                      &Z_SUN,                           0.01295,         0.0,           1.0            );
 #  if ( EOS == EOS_ISOTHERMAL )
    ReadPara->Add( "ISO_TEMP",                   &ISO_TEMP,                       -1.0,             Eps_double,    NoMax_double   );
 #  else

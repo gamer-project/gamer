@@ -1277,6 +1277,7 @@ void Aux_TakeNote()
       fprintf( Note, "GAMMA                          % 14.7e\n",  GAMMA                   );
       fprintf( Note, "MOLECULAR_WEIGHT               % 14.7e\n",  MOLECULAR_WEIGHT        );
       fprintf( Note, "MU_NORM                        % 14.7e\n",  MU_NORM                 );
+      fprintf( Note, "Z_SUN                          % 14.7e\n",  Z_SUN                   );
       fprintf( Note, "ISO_TEMP                       % 14.7e\n",  ISO_TEMP                );
       fprintf( Note, "MINMOD_COEFF                   % 14.7e\n",  MINMOD_COEFF            );
       fprintf( Note, "MINMOD_MAX_ITER                % d\n",      MINMOD_MAX_ITER         );
