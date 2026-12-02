@@ -436,31 +436,6 @@ bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Ema
    if ( Fluid[ENGY] < (real)MIN_EINT  ||  Fluid[ENGY] != Fluid[ENGY] )
       return true;
 
-// when adopting the dual-energy formalism, do NOT calculate pressure from "Etot-Ekin" since it would suffer
-// from large round-off errors
-// --> currently we use TINY_NUMBER as the dual-energy floor and hence here we use 2.0*TINY_NUMBER to
-//     validate the dual-energy variable
-// --> in general, MIN_PRES > 0.0 should be sufficient for detecting unphysical dual-energy variable
-// --> however, the additional check "Fluid[DUAL] < (real)2.0*TINY_NUMBER" is necessary when MIN_PRES == 0.0
-#  ifdef DUAL_ENERGY
-   const real Pres = Hydro_DensDual2Pres( Fluid[DENS], Fluid[DUAL], EoS_AuxArray_Flt[1], NoFloor, NULL_REAL );
-   if ( CheckStrictFloor )
-   {
-      if ( Pres < (real)MIN_PRES  ||  !Aux_IsFinite(Pres)  ||
-           Fluid[DUAL] < (real)2.0*TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
-         return true;
-   }
-   else
-   {
-//    when OPT__LAST_RESORT_FLOOR is on, Dual may be computed from Pres=MIN_PRES
-//    --> computing back Pres from Dual here introduces rounding errors
-//    assert Pres is positive here as both Dens and Dual are positive
-      if ( Pres + Pres*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON < (real)MIN_PRES  ||  !Aux_IsFinite(Pres)  ||
-           Fluid[DUAL] < TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
-         return true;
-   }
-#  endif // DUAL_ENERGY
-
 //###NOTE: Eint currently includes cosmic-ray energy
    const real Eint = Hydro_Con2Eint( Fluid[DENS], Fluid[MOMX], Fluid[MOMY], Fluid[MOMZ], Fluid[ENGY],
                                      NoFloor, NULL_REAL, PassiveFloorMask, Emag, EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
@@ -470,6 +445,7 @@ bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Ema
 #  ifdef COSMIC_RAY
    const real Eint_CR  = Fluid[CRAY];
    const real Eint_Gas = Eint - Eint_CR;
+   const real Pres_CR  = EoS_CREint2CRPres_CPUPtr( Eint_CR, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
 #  endif // #ifdef COSMIC_RAY
 
 #  ifndef DUAL_ENERGY
@@ -505,13 +481,43 @@ bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Ema
 #     endif // #ifdef COSMIC_RAY
    } // if ( CheckStrictFloor ) ... else ...
 
+// when adopting the dual-energy formalism, do NOT calculate pressure from "Etot-Ekin" since it would suffer
+// from large round-off errors
+// --> currently we use TINY_NUMBER as the dual-energy floor and hence here we use 2.0*TINY_NUMBER to
+//     validate the dual-energy variable
+// --> in general, MIN_PRES > 0.0 should be sufficient for detecting unphysical dual-energy variable
+// --> however, the additional check "Fluid[DUAL] < (real)2.0*TINY_NUMBER" is necessary when MIN_PRES == 0.0
+#  ifdef DUAL_ENERGY
+   const real Pres_Gas_fromDual = Hydro_DensDual2Pres( Fluid[DENS], Fluid[DUAL], EoS_AuxArray_Flt[1], NoFloor, NULL_REAL );
+#  ifdef COSMIC_RAY
+// Pres_Gas_fromDual and Pres_CR should be positive since Dens, Dual, and CRay are positive at this stage
+   if ( Pres_Gas_fromDual < (real)0.0  ||  !Aux_IsFinite(Pres_Gas_fromDual)  ||
+        Pres_CR < (real)0.0  ||  !Aux_IsFinite(Pres_CR) )
+      return true;
+
+   const real Pres_fromDual = Pres_Gas_fromDual + Pres_CR;
+#  else  // #ifdef COSMIC_RAY
+   const real Pres_fromDual = Pres_Gas_fromDual;
+#  endif // #ifdef COSMIC_RAY ... else ...
+   if ( CheckStrictFloor )
+   {
+      if ( Pres_fromDual < (real)MIN_PRES  ||  !Aux_IsFinite(Pres_fromDual)  ||
+           Fluid[DUAL] < (real)2.0*TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
+         return true;
+   }
+   else // if ( CheckStrictFloor )
+   {
+//    when OPT__LAST_RESORT_FLOOR is on, Dual may be computed from Pres_Gas_fromDual=MIN_PRES
+//    --> computing back Pres_Gas_fromDual from Dual here introduces rounding errors
+//    assert Pres_fromDual is positive here
+      if ( Pres_fromDual + Pres_fromDual*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON < (real)MIN_PRES  ||  !Aux_IsFinite(Pres_fromDual)  ||
+           Fluid[DUAL] < TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
+         return true;
+   } // if ( CheckStrictFloor ) ... else ...
+#  endif // #ifdef DUAL_ENERGY
+
    if ( OPT__CHECK_PRES_AFTER_FLU )
    {
-//    cosmic-ray pressure
-#     ifdef COSMIC_RAY
-      const real Pres_CR = EoS_CREint2CRPres_CPUPtr( Eint_CR, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
-#     endif // # ifdef COSMIC_RAY
-
 //    when CheckStrictFloor is false, only check the pressure from maximally upward perturbed energy
       for (int i=(CheckStrictFloor?CHECK_UNPHY_ROUNDING_IMIN:CHECK_UNPHY_ROUNDING_IMAX); i<=CHECK_UNPHY_ROUNDING_IMAX; i++)
       {
