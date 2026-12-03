@@ -859,7 +859,10 @@ real Hydro_CheckMinGasEintInEngy( const real Dens, const real MomX, const real M
 // add back the cosmic-ray energy
    if ( E_CR > (real)0.0 )
    {
-      OutEngy += E_CR;
+//    prevent round-off from leaving total internal energy below MinEint
+      OutEngy = Hydro_CheckMinEintInEngy( Dens, MomX, MomY, MomZ,
+                                          OutEngy+E_CR,
+                                          MinEint, PassiveFloor, Emag );
    }
 #  endif // #ifdef COSMIC_RAY
 
