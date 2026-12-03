@@ -1034,28 +1034,17 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
 //          --> we apply the minimum pressure check in Hydro_DualEnergyFix() here only when AutoReduceDt_Continue is false
 //              --> otherwise AUTO_REDUCE_DT may not be triggered due to this pressure floor
 #           ifdef DUAL_ENERGY
-            real MinGasPresForDEFix = NULL_REAL;
-            if ( !AutoReduceDt_Continue  &&  OPT__LAST_RESORT_FLOOR )
-            {
-//             when the last-resort pressure floor is applied,
-//             ensure that the corresponding internal energy also meets the floor MIN_EINT
-#              ifdef COSMIC_RAY
-               const real Eint_CR = Update[CRAY];
-               const real Pres_CR = EoS_CREint2CRPres_CPUPtr( Eint_CR,
-                                                              EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
-//             cosmic-ray contribution should be excluded
-               MinGasPresForDEFix    = FMAX( (real)MIN_PRES - Pres_CR, (real)0.0 );
-               const real MinGasEint = FMAX( (real)MIN_EINT - Eint_CR, (real)0.0 );
-               const real GasPresFromMinGasEint = EoS_GasEint2GasPres_CPUPtr( MinGasEint,
-                                                                              EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
-#              else // #ifdef COSMIC_RAY
-               MinGasPresForDEFix    = (real)MIN_PRES;
-               const real MinGasEint = (real)MIN_EINT;
-               const real GasPresFromMinGasEint = EoS_DensEint2Pres_CPUPtr( Update[DENS], MinGasEint, Update+NCOMP_FLUID,
-                                                                            EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
-#              endif // #ifdef COSMIC_RAY ... else ...
-               MinGasPresForDEFix = FMAX( MinGasPresForDEFix, GasPresFromMinGasEint );
-            }
+//          when the last-resort pressure floor is applied,
+//          ensure that the corresponding internal energy also meets the floor MIN_EINT
+            const real MinGasPresForDEFix = ( !AutoReduceDt_Continue  &&  OPT__LAST_RESORT_FLOOR ) ?
+                                            Hydro_MinPresForDualEnergyFix( (real)MIN_PRES, (real)MIN_EINT,
+                                                                           Update[DENS], Update+NCOMP_FLUID,
+                                                                           EoS_DensEint2Pres_CPUPtr,
+                                                                           EoS_CREint2CRPres_CPUPtr,
+                                                                           EoS_GasEint2GasPres_CPUPtr,
+                                                                           EoS_AuxArray_Flt, EoS_AuxArray_Int,
+                                                                           h_EoS_Table )
+                                            : NULL_REAL;
 
             Hydro_DualEnergyFix( Update[DENS], Update[MOMX], Update[MOMY], Update[MOMZ], Update[ENGY], Update[DUAL], Update+NCOMP_FLUID,
                                  h_DE_Array_F_Out[TID][idx_out], EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2],

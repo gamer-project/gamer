@@ -324,8 +324,8 @@ EoS_GENE_t    EoS_General_CPUPtr         = NULL;
 EoS_CRE2CRP_t EoS_CREint2CRPres_CPUPtr   = NULL;   // declare for Hydro_Con2Dual() even when COSMIC_RAY is disabled
 #ifdef COSMIC_RAY
 EoS_GP2GE_t   EoS_GasPres2GasEint_CPUPtr = NULL;
-EoS_GE2GP_t   EoS_GasEint2GasPres_CPUPtr = NULL;
 #endif
+EoS_GE2GP_t   EoS_GasEint2GasPres_CPUPtr = NULL;   // declare for Hydro_MinPresForDualEnergyFix() even when COSMIC_RAY is disabled
 #ifdef GPU
 EoS_GUESS_t   EoS_GuessHTilde_GPUPtr     = NULL;
 EoS_H2TEM_t   EoS_HTilde2Temp_GPUPtr     = NULL;
@@ -339,9 +339,9 @@ EoS_DE2S_t    EoS_DensEint2Entr_GPUPtr   = NULL;
 EoS_GENE_t    EoS_General_GPUPtr         = NULL;
 EoS_CRE2CRP_t EoS_CREint2CRPres_GPUPtr   = NULL;   // declare for Hydro_Con2Dual() even when COSMIC_RAY is disable
 #ifdef COSMIC_RAY
-EoS_GP2GE_t   EoS_GasPres2GasEint_GPUPtr = NULL;
-EoS_GE2GP_t   EoS_GasEint2GasPres_GPUPtr = NULL;
+EoS_GP2GE_t   EoS_GasPres2GasEint_GPUPtr = NULL;   // declare for Hydro_MinPresForDualEnergyFix() even when COSMIC_RAY is disabled
 #endif
+EoS_GE2GP_t   EoS_GasEint2GasPres_GPUPtr = NULL;
 #endif
 
 // c. data structure for the CPU/GPU solvers
