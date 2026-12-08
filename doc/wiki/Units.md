@@ -51,7 +51,13 @@ where <var>&rho;</var><sub>m0</sub> is the present matter density,
 is the present matter density parameter, and
 <var>G</var> is the gravitational constant.
 
-
+### Unit in Metallicity
+<a name="Z_SUN"></a>
+- #### `Z_SUN` &ensp; (0.0&#8211;1.0) &ensp; [0.01295]
+  - **Description:**
+Solar metallicity in mass fraction (<var>Z</var><sub>&odot;</sub>). Common astrophysical benchmark values include:
+    - `0.01295`: Default value in GAMER, adopted to match both Grackle and Cloudy .
+    - `0.018`:Adopted cluster merger simulations.
 <br>
 
 ## Links
