@@ -14,7 +14,7 @@ static void StoreFlux( const int lv, const real Flux_Array[][9][NFLUX_TOTAL][ SQ
 static void CorrectFlux( const int SonLv, const real Flux_Array[][9][NFLUX_TOTAL][ SQR(PS2) ],
                          const int NPG, const int *PID0_List, const real dt );
 #if ( MODEL == HYDRO )
-static bool Unphysical( const real Fluid[], const int CheckMode, const real Emag );
+static bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Emag );
 #ifndef SRHD
 static void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
                                const real h_Flu_Array_F_In[][FLU_NIN][ CUBE(FLU_NXT) ],
@@ -400,20 +400,19 @@ void CorrectFlux( const int SonLv, const real h_Flux_Array[][9][NFLUX_TOTAL][ SQ
 //                   --> It provides a stricter check than Hydro_IsUnphysical(), which is found to be necessary in some
 //                       extreme cases. For example, Hydro_IsUnphysical() allows the internal energy to be slightly negative
 //                       if it's within machine precision.
-//                3. When enabling the dual-energy formalism (with DE_ENPY), CheckMode=1 checks pressure
-//                   instead of internal energy
 //
-// Parameter   :  Fluid     : Input fluid variable array with size FLU_NOUT
-//                CheckMode : (0/1) --> check (total energy/internal energy)
-//                Emag      : Magnetic energy (for MHD only)
+// Parameter   :  Fluid            : Input fluid variable array with size FLU_NOUT
+//                CheckStrictFloor : Whether to check the internal energy and pressure against their floor values strictly
+//                                   --> if not, it still check them against the floors with tolerance for rounding errors
+//                                   --> when DUAL_ENERGY is enabled, it does not check the internal energy strictly;
+//                                       it checks the pressure computed from the dual-energy variable instead
+//                Emag             : Magnetic energy (for MHD only)
 //
 // Return      :  true/false <--> input Fluid[] is unphysical/physical
 //-------------------------------------------------------------------------------------------------------
-bool Unphysical( const real Fluid[], const int CheckMode, const real Emag )
+bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Emag )
 {
 
-   const int  CheckMinEtot    = 0;
-   const int  CheckMinEint    = 1;
    const bool CheckMinPres_No = false;
    const bool NoFloor         = false;
 
@@ -434,36 +433,93 @@ bool Unphysical( const real Fluid[], const int CheckMode, const real Emag )
 #  endif
 
 #  ifndef BAROTROPIC_EOS
-   if ( CheckMode == CheckMinEtot  &&  ( Fluid[ENGY] < (real)MIN_EINT || Fluid[ENGY] != Fluid[ENGY] )  )
+   if ( Fluid[ENGY] < (real)MIN_EINT  ||  Fluid[ENGY] != Fluid[ENGY] )
       return true;
 
-   if ( CheckMode == CheckMinEint )
-   {
-//    when adopting the dual-energy formalism, do NOT calculate pressure from "Etot-Ekin" since it would suffer
-//    from large round-off errors
-//    --> currently we use TINY_NUMBER as the dual-energy floor and hence here we use 2.0*TINY_NUMBER to
-//        validate the dual-energy variable
-//    --> in general, MIN_PRES > 0.0 should be sufficient for detecting unphysical dual-energy variable
-//    --> however, the additional check "Fluid[DUAL] < (real)2.0*TINY_NUMBER" is necessary when MIN_PRES == 0.0
-#     ifdef DUAL_ENERGY
-      const real Pres = Hydro_DensDual2Pres( Fluid[DENS], Fluid[DUAL], EoS_AuxArray_Flt[1], NoFloor, NULL_REAL );
-      if ( Pres < (real)MIN_PRES  ||  !Aux_IsFinite(Pres)  ||
-           Fluid[DUAL] < (real)2.0*TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
-         return true;
+//###NOTE: Eint currently includes cosmic-ray energy
+   const real Eint = Hydro_Con2Eint( Fluid[DENS], Fluid[MOMX], Fluid[MOMY], Fluid[MOMZ], Fluid[ENGY],
+                                     NoFloor, NULL_REAL, PassiveFloorMask, Emag, EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
+                                     EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
 
-#     else // without DUAL_ENERGY
-//###NOTE: Eint currently includes cosmic-ray energy; consider excluding it for a more stringent check
-      const real Eint = Hydro_Con2Eint( Fluid[DENS], Fluid[MOMX], Fluid[MOMY], Fluid[MOMZ], Fluid[ENGY],
-                                        NoFloor, NULL_REAL, PassiveFloorMask, Emag, EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
-                                        EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+// separate cosmic-ray energy and gas internal energy for a more stringent check
+#  ifdef COSMIC_RAY
+   const real Eint_CR  = Fluid[CRAY];
+   const real Eint_Gas = Eint - Eint_CR;
+   const real Pres_CR  = EoS_CREint2CRPres_CPUPtr( Eint_CR, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+#  endif // #ifdef COSMIC_RAY
+
+#  ifndef DUAL_ENERGY
+// when the dual-energy formalism is enabled, we don't check Eint strictly
+// --> we will check the pressure from the dual-energy variable below
+//     and Eint below MIN_EINT with rounding error is acceptable
+   if ( CheckStrictFloor )
+   {
       if ( Eint < (real)MIN_EINT  ||  !Aux_IsFinite(Eint) )
          return true;
-#     endif // DUAL_ENERGY
-   } // if ( CheckMode == CheckMinEint )
+
+#     ifdef COSMIC_RAY
+      if ( Eint_Gas < (real)0.0  ||  !Aux_IsFinite(Eint_Gas) )
+         return true;
+#     endif // #ifdef COSMIC_RAY
+   }
+   else
+#  endif // #ifndef DUAL_ENERGY
+   {
+//    1. when the dual-energy formalism is disabled and CheckStrictFloor is false,
+//       we still check whether Eint is below MIN_EINT beyond rounding error
+//    2. when the dual-energy formalism is enabled,
+//       the dual-energy fix may be skipped in Hydro_FullStepUpdate() if Eint is largely negative, which leaves Eint unphysical
+//       --> specifically, we may see "Eint <= -Etot" here
+//       --> on the other hand, even after the dual-energy fix,
+//           it is still possible and acceptable for Eint to be below MIN_EINT to the rounding-error scale of Etot
+      if ( Eint + Fluid[ENGY]*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON < (real)MIN_EINT  ||  !Aux_IsFinite(Eint) )
+         return true;
+
+#     ifdef COSMIC_RAY
+      if ( Eint_Gas + Fluid[ENGY]*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON < (real)0.0  ||  !Aux_IsFinite(Eint_Gas) )
+         return true;
+#     endif // #ifdef COSMIC_RAY
+   } // if ( CheckStrictFloor ) ... else ...
+
+// when adopting the dual-energy formalism, do NOT calculate pressure from "Etot-Ekin" since it would suffer
+// from large round-off errors
+// --> currently we use TINY_NUMBER as the dual-energy floor and hence here we use 2.0*TINY_NUMBER to
+//     validate the dual-energy variable
+// --> in general, MIN_PRES > 0.0 should be sufficient for detecting unphysical dual-energy variable
+// --> however, the additional check "Fluid[DUAL] < (real)2.0*TINY_NUMBER" is necessary when MIN_PRES == 0.0
+#  ifdef DUAL_ENERGY
+   const real Pres_Gas_fromDual = Hydro_DensDual2Pres( Fluid[DENS], Fluid[DUAL], EoS_AuxArray_Flt[1], NoFloor, NULL_REAL );
+#  ifdef COSMIC_RAY
+// Pres_Gas_fromDual and Pres_CR should be positive since Dens, Dual, and CRay are positive at this stage
+   if ( Pres_Gas_fromDual < (real)0.0  ||  !Aux_IsFinite(Pres_Gas_fromDual)  ||
+        Pres_CR < (real)0.0  ||  !Aux_IsFinite(Pres_CR) )
+      return true;
+
+   const real Pres_fromDual = Pres_Gas_fromDual + Pres_CR;
+#  else  // #ifdef COSMIC_RAY
+   const real Pres_fromDual = Pres_Gas_fromDual;
+#  endif // #ifdef COSMIC_RAY ... else ...
+   if ( CheckStrictFloor )
+   {
+      if ( Pres_fromDual < (real)MIN_PRES  ||  !Aux_IsFinite(Pres_fromDual)  ||
+           Fluid[DUAL] < (real)2.0*TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
+         return true;
+   }
+   else // if ( CheckStrictFloor )
+   {
+//    when OPT__LAST_RESORT_FLOOR is on, Dual may be computed from Pres_Gas_fromDual=MIN_PRES
+//    --> computing back Pres_Gas_fromDual from Dual here introduces rounding errors
+//    assert Pres_fromDual is positive here
+      if ( Pres_fromDual + Pres_fromDual*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON < (real)MIN_PRES  ||  !Aux_IsFinite(Pres_fromDual)  ||
+           Fluid[DUAL] < TINY_NUMBER  ||  !Aux_IsFinite(Fluid[DUAL]) )
+         return true;
+   } // if ( CheckStrictFloor ) ... else ...
+#  endif // #ifdef DUAL_ENERGY
 
    if ( OPT__CHECK_PRES_AFTER_FLU )
    {
-      for (int i=CHECK_UNPHY_ROUNDING_IMIN; i<=CHECK_UNPHY_ROUNDING_IMAX; i++)
+//    when CheckStrictFloor is false, only check the pressure from maximally upward perturbed energy
+      for (int i=(CheckStrictFloor?CHECK_UNPHY_ROUNDING_IMIN:CHECK_UNPHY_ROUNDING_IMAX); i<=CHECK_UNPHY_ROUNDING_IMAX; i++)
       {
 //       only perturb the total energy since the internal energy is subtracted from it
          const real Etot_Check = Fluid[ENGY]*( (real)1.0 + (real)i*CHECK_UNPHY_ROUNDING_FACTOR*MACHINE_EPSILON );
@@ -477,6 +533,13 @@ bool Unphysical( const real Fluid[], const int CheckMode, const real Emag )
 
          if ( Pres < (real)MIN_PRES  ||  !Aux_IsFinite(Pres) )
             return true;
+
+#        ifdef COSMIC_RAY
+         const real Pres_Gas = Pres - Pres_CR;
+
+         if ( Pres_Gas < (real)0.0  ||  !Aux_IsFinite(Pres_Gas) )
+            return true;
+#        endif // #ifdef COSMIC_RAY
       }
    } // if ( OPT__CHECK_PRES_AFTER_FLU )
 #  endif // #ifndef BAROTROPIC_EOS
@@ -558,9 +621,9 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
    const real dh               = (real)amr->dh[lv];
    const real dt_dh            = dt/dh;
    const int  didx[3]          = { 1, FLU_NXT, FLU_NXT*FLU_NXT };
-   const int  CheckMinEtot     = 0;
-   const int  CheckMinEint     = 1;
    const int  LocalID[2][2][2] = { 0, 1, 2, 4, 3, 6, 5, 7 };
+
+   const bool CheckStrictFloor_Yes = true;
 
 // variables shared by all OpenMP threads
    long NCorrThisTime = 0;
@@ -626,7 +689,7 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
          const real Emag_Out = NULL_REAL;
 #        endif
 
-         if ( Unphysical(Out, CheckMinEint, Emag_Out) )
+         if ( Unphysical(Out, CheckStrictFloor_Yes, Emag_Out) )
          {
             const int idx_in_i = ijk_out[0] + FLU_GHOST_SIZE;
             const int idx_in_j = ijk_out[1] + FLU_GHOST_SIZE;
@@ -820,7 +883,7 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
                                     CorrPres_No, NULL_REAL, PassiveFloorMask, DUAL_ENERGY_SWITCH, Emag_Out );
 #              endif
 
-               if ( Unphysical(Update, CheckMinEint, Emag_Out) )
+               if ( Unphysical(Update, CheckStrictFloor_Yes, Emag_Out) )
                {
 //                collect nearby input conserved variables
                   for (int k=0; k<Corr1D_NCell; k++)  { Corr1D_didx2[2] = (k-Corr1D_NBuf)*didx[2];
@@ -928,7 +991,7 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
                   for (int v=0; v<NCOMP_TOTAL; v++)
                      Update[v] = Corr1D_InOut[Corr1D_NBuf][Corr1D_NBuf][Corr1D_NBuf][v];
 
-               } // if ( Unphysical(Update, CheckMinEint, Emag_Out) )
+               } // if ( Unphysical(Update, CheckStrictFloor_Yes, Emag_Out) )
             } // if ( OPT__1ST_FLUX_CORR == FIRST_FLUX_CORR_3D1D )
 
 
@@ -971,27 +1034,47 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
 //          --> we apply the minimum pressure check in Hydro_DualEnergyFix() here only when AutoReduceDt_Continue is false
 //              --> otherwise AUTO_REDUCE_DT may not be triggered due to this pressure floor
 #           ifdef DUAL_ENERGY
+//          when the last-resort pressure floor is applied,
+//          ensure that the corresponding internal energy also meets the floor MIN_EINT
+            const real MinGasPresForDEFix = ( !AutoReduceDt_Continue  &&  OPT__LAST_RESORT_FLOOR ) ?
+                                            Hydro_MinPresForDualEnergyFix( (real)MIN_PRES, (real)MIN_EINT,
+                                                                           Update[DENS], Update+NCOMP_FLUID,
+                                                                           EoS_DensEint2Pres_CPUPtr,
+                                                                           EoS_CREint2CRPres_CPUPtr,
+                                                                           EoS_GasEint2GasPres_CPUPtr,
+                                                                           EoS_AuxArray_Flt, EoS_AuxArray_Int,
+                                                                           h_EoS_Table )
+                                            : NULL_REAL;
+
             Hydro_DualEnergyFix( Update[DENS], Update[MOMX], Update[MOMY], Update[MOMZ], Update[ENGY], Update[DUAL], Update+NCOMP_FLUID,
                                  h_DE_Array_F_Out[TID][idx_out], EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2],
                                  (!AutoReduceDt_Continue && OPT__LAST_RESORT_FLOOR) ? CorrPres_Yes : CorrPres_No,
-                                 MIN_PRES, PassiveFloorMask, DUAL_ENERGY_SWITCH, Emag_Out );
+                                 MinGasPresForDEFix, PassiveFloorMask, DUAL_ENERGY_SWITCH, Emag_Out );
 
 //          apply internal energy floor if dual-energy formalism is not adopted
 //          --> apply it only when AutoReduceDt_Continue is false
 //              --> otherwise AUTO_REDUCE_DT may not be triggered due to this internal energy floor
 #           else
             if ( ! AutoReduceDt_Continue  &&  OPT__LAST_RESORT_FLOOR )
-               Update[ENGY] = Hydro_CheckMinEintInEngy( Update[DENS], Update[MOMX], Update[MOMY], Update[MOMZ], Update[ENGY],
-                                                        MIN_EINT, PassiveFloorMask, Emag_Out );
+            {
+#              ifdef COSMIC_RAY
+               const real Eint_CR = Update[CRAY];
+#              else // #ifdef COSMIC_RAY
+               const real Eint_CR = (real)0.0;
+#              endif // #ifdef COSMIC_RAY ... else ...
+
+               Update[ENGY] = Hydro_CheckMinGasEintInEngy( Update[DENS], Update[MOMX], Update[MOMY], Update[MOMZ], Update[ENGY],
+                                                           MIN_EINT, PassiveFloorMask, Emag_Out, Eint_CR );
+            }
 #           endif
 
 
 //          check if the newly updated values are still unphysical
-//          --> note that, when AutoReduceDt_Continue is false, we check Etot instead of Eint since even after calling
-//              Hydro_CheckMinEintInEngy() we may still have Eint < MIN_EINT due to round-off errors (especially when Eint << Ekin)
+//          --> note that, when AutoReduceDt_Continue is false, we only check whether Eint is non-negligibly below MIN_EINT since even after calling
+//              Hydro_CheckMinGasEintInEngy() we may still have Eint < MIN_EINT due to round-off errors (especially when Eint << Ekin)
 //              --> it will not crash the code since we always apply MIN_EINT/MIN_PRES when calculating Eint/pressure
-//          --> when AutoReduceDt_Continue is true, we still check Eint instead of Etot
-            if ( Unphysical(Update, (AutoReduceDt_Continue)?CheckMinEint:CheckMinEtot, Emag_Out) )
+//          --> when AutoReduceDt_Continue is true, we check Eint against MIN_EINT strictly
+            if ( Unphysical(Update, AutoReduceDt_Continue, Emag_Out) )
             {
 //             set CorrectUnphy = GAMER_FAILED if any cells fail
 //             --> use critical directive to avoid thread racing (may not be necessary here?)
@@ -1209,7 +1292,7 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
 #                 endif
                   Output_Patch( lv, PID_Failed, amr->FluSg[lv], MagSg, PotSg, "Unphy" );
                } // if ( ! AutoReduceDt_Continue )
-            } // if ( Unphysical(Update, (AutoReduceDt_Continue)?CheckMinEint:CheckMinEtot, Emag_Out) )
+            } // if ( Unphysical(Update, AutoReduceDt_Continue, Emag_Out) )
 
             else
             {
@@ -1258,7 +1341,7 @@ void CorrectUnphysical( const int lv, const int NPG, const int *PID0_List,
 //             record the number of corrected cells
                NCorrThisTime ++;
 
-            } // if ( Unphysical(Update, (AutoReduceDt_Continue)?CheckMinEint:CheckMinEtot, Emag_Out) ) ... else ...
+            } // if ( Unphysical(Update, AutoReduceDt_Continue, Emag_Out) ) ... else ...
          } // if need correction
       } // i,j,k
    } // for (int TID=0; TID<NPG; TID++)

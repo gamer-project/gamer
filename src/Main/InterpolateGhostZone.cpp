@@ -1976,11 +1976,18 @@ void InterpolateGhostZone( const int lv, const int PID, real IntData_CC[], real 
 
          for (int v=0; v<NCOMP_PASSIVE; v++)    Passive[v] = (IntData_CC + (NCOMP_FLUID+v)*FSize3D_CC)[t];
 
+         const real MinGasPresForDEFix = Hydro_MinPresForDualEnergyFix( MinPres, (real)0.0,
+                                                                        FData_Dens[t], Passive,
+                                                                        EoS_DensEint2Pres_CPUPtr,
+                                                                        EoS_CREint2CRPres_CPUPtr,
+                                                                        EoS_GasEint2GasPres_CPUPtr,
+                                                                        EoS_AuxArray_Flt, EoS_AuxArray_Int,
+                                                                        h_EoS_Table );
 //       here we ALWAYS use the dual-energy variable to correct the total energy density
 //       --> we achieve that by setting the dual-energy switch to an extremely larger number and ignore
 //           the runtime parameter DUAL_ENERGY_SWITCH here
          Hydro_DualEnergyFix( FData_Dens[t], FData_MomX[t], FData_MomY[t], FData_MomZ[t], FData_Engy[t], FData_Dual[t], Passive,
-                              dummy, EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2], (MinPres>=(real)0.0), MinPres,
+                              dummy, EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2], (MinPres>=(real)0.0), MinGasPresForDEFix,
                               PassiveFloorMask, UseDual2FixEngy, Emag );
       }
    } // if (  DE_Consistency  &&  ( TVarCC & _TOTAL ) == _TOTAL  &&  TVarFC == _MAG )

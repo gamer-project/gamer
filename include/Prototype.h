@@ -136,6 +136,8 @@ real Hydro_CheckMinTemp( const real InTemp, const real MinTemp );
 real Hydro_CheckMinEntr( const real InEntr, const real MinEntr );
 real Hydro_CheckMinEintInEngy( const real Dens, const real MomX, const real MomY, const real MomZ, const real InEngy,
                                const real MinEint, const long PassiveFloor, const real Emag );
+real Hydro_CheckMinGasEintInEngy( const real Dens, const real MomX, const real MomY, const real MomZ, const real InEngy,
+                                  const real MinEint, const long PassiveFloor, const real Emag, const real E_CR );
 bool Hydro_IsUnphysical( const IsUnphyMode_t Mode, const real Fields[],
                          const real Emag, const EoS_DE2P_t EoS_DensEint2Pres,
                          const EoS_GUESS_t EoS_GuessHTilde, const EoS_H2TEM_t EoS_HTilde2Temp,
@@ -150,6 +152,14 @@ void Hydro_DualEnergyFix( const real Dens, const real MomX, const real MomY, con
                           real &Etot, real &Dual, const real Passive[], char &DE_Status, const real Gamma_m1, const real _Gamma_m1,
                           const bool CheckMinPres, const real MinPres, const long PassiveFloor, const real DualEnergySwitch,
                           const real Emag );
+real Hydro_MinPresForDualEnergyFix( const real MinPres, const real MinEint,
+                                    const real Dens, const real Passive[],
+                                    const EoS_DE2P_t EoS_DensEint2Pres,
+                                    const EoS_CRE2CRP_t EoS_CREint2CRPres,
+                                    const EoS_GE2GP_t EoS_GasEint2GasPres,
+                                    const double EoS_AuxArray_Flt[],
+                                    const int EoS_AuxArray_Int[],
+                                    const real *const EoS_Table[EOS_NTABLE_MAX] );
 real Hydro_Con2Dual( const real Dens, const real MomX, const real MomY, const real MomZ, const real Engy,
                      const real Passive[], const real Emag,
                      const EoS_DE2P_t EoS_DensEint2Pres, const EoS_CRE2CRP_t EoS_CREint2CRPres,
