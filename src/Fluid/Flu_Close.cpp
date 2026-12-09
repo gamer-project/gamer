@@ -450,7 +450,7 @@ bool Unphysical( const real Fluid[], const bool CheckStrictFloor, const real Ema
 
 #  ifndef DUAL_ENERGY
 // when the dual-energy formalism is enabled, we don't check Eint strictly
-// --> we have checked the pressure from the dual-energy variable above
+// --> we will check the pressure from the dual-energy variable below
 //     and Eint below MIN_EINT with rounding error is acceptable
    if ( CheckStrictFloor )
    {

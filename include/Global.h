@@ -359,8 +359,8 @@ extern EoS_GENE_t    EoS_General_GPUPtr;
 extern EoS_CRE2CRP_t EoS_CREint2CRPres_GPUPtr;
 #ifdef COSMIC_RAY
 extern EoS_GP2GE_t   EoS_GasPres2GasEint_GPUPtr;
-#endif
 extern EoS_GE2GP_t   EoS_GasEint2GasPres_GPUPtr;
+#endif
 #endif
 extern EoS_t EoS;
 #endif // HYDRO
