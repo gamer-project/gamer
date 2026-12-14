@@ -79,7 +79,7 @@ Procedure for outputting new variables:
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2518)
+// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2519)
 // Description :  Output all simulation data in the HDF5 format, which can be used as a restart file
 //                or loaded by YT
 //
@@ -298,13 +298,9 @@ Procedure for outputting new variables:
 //                                             SF_CREATE_STAR_MAX_GAS_TEMP, SF_CREATE_STAR_MAX_GAS_JEANSL
 //                2517 : 2026/10/11 --> output INIT_T
 //                2518 : 2026/10/24 --> output particle gravitational potential
-//
-//                **** : 2024/**/** --> output CCSN related (see below)
-//                CCSN branch update
-//                2422 : 2020/10/26 --> output NEUTRINO_SCHEME
-//                2466 : 2020/11/02 --> output NUC_TABLE
-//                2467 : 2020/12/06 --> output GREP runtime parameters and EXT_POT_GREP_NAUX_MAX
-//                2469 : 2022/09/25 --> remove SRC_DLEP_PROF_NVAR and SRC_DLEP_PROF_NBINMAX that no longer exist
+//                2519 : 2026/12/15 --> output NEUTRINO_SCHEME, EOS_NUCLEAR options, GREP options, deleptonization options,
+//                                             lightbulb options, and leakage options
+//                                      remove SRC_DLEP_PROF_NVAR and SRC_DLEP_PROF_NBINMAX
 //-------------------------------------------------------------------------------------------------------
 void Output_DumpData_Total_HDF5( const char *FileName )
 {
@@ -1919,7 +1915,7 @@ void FillIn_KeyInfo( KeyInfo_t &KeyInfo, const int NFieldStored )
 
    const time_t CalTime = time( NULL );   // calendar time
 
-   KeyInfo.FormatVersion        = 2518;
+   KeyInfo.FormatVersion        = 2519;
    KeyInfo.Model                = MODEL;
    KeyInfo.NLevel               = NLEVEL;
    KeyInfo.NCompFluid           = NCOMP_FLUID;
@@ -2268,6 +2264,11 @@ void FillIn_Makefile( Makefile_t &Makefile )
    Makefile.BarotropicEoS          = 1;
 #  else
    Makefile.BarotropicEoS          = 0;
+#  endif
+
+#  if ( EOS == EOS_NUCLEAR )
+   Makefile.NucTableMode           = NUC_TABLE_MODE;
+   Makefile.NucSolver              = NUC_EOS_SOLVER;
 #  endif
 
 #  ifdef EXACT_COOLING
@@ -2874,7 +2875,9 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
    InputPara.MuNorm                  = MU_NORM;
    InputPara.IsoTemp                 = ISO_TEMP;
 #  if ( EOS == EOS_NUCLEAR )
-   InputPara.NucTable                = NUC_TABLE;
+   InputPara.Nuc_Table               = NUC_TABLE;
+   InputPara.Nuc_IntScheme_Main      = NUC_INT_SCHEME_MAIN;
+   InputPara.Nuc_IntScheme_Aux       = NUC_INT_SCHEME_AUX;
 #  endif
    InputPara.MinMod_Coeff            = MINMOD_COEFF;
    InputPara.MinMod_MaxIter          = MINMOD_MAX_ITER;
@@ -3004,13 +3007,32 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
 // source terms
 #  if ( MODEL == HYDRO )
    InputPara.Src_Deleptonization     = SrcTerms.Deleptonization;
+   InputPara.Src_Dlep_Enu            = SrcTerms.Dlep_Enu;
+   InputPara.Src_Dlep_Rho1           = SrcTerms.Dlep_Rho1;
+   InputPara.Src_Dlep_Rho2           = SrcTerms.Dlep_Rho2;
+   InputPara.Src_Dlep_Ye1            = SrcTerms.Dlep_Ye1;
+   InputPara.Src_Dlep_Ye2            = SrcTerms.Dlep_Ye2;
+   InputPara.Src_Dlep_Yec            = SrcTerms.Dlep_Yec;
+   InputPara.Src_Lightbulb           = SrcTerms.Lightbulb;
+   InputPara.Src_Lightbulb_Lnue      = SrcTerms.Lightbulb_Lnue;
+   InputPara.Src_Lightbulb_Tnue      = SrcTerms.Lightbulb_Tnue;
+   InputPara.Src_Leakage             = SrcTerms.Leakage;
+   InputPara.Src_Leakage_NRadius     = SrcTerms.Leakage_NRadius;
+   InputPara.Src_Leakage_NTheta      = SrcTerms.Leakage_NTheta;
+   InputPara.Src_Leakage_NPhi        = SrcTerms.Leakage_NPhi;
+   InputPara.Src_Leakage_BinSize_Rad = SrcTerms.Leakage_BinSize_Radius*UNIT_L;
+   InputPara.Src_Leakage_RadMax      = SrcTerms.Leakage_RadiusMax*UNIT_L;
+   InputPara.Src_Leakage_RadMin_Log  = SrcTerms.Leakage_RadiusMin_Log*UNIT_L;
+   InputPara.Src_Leakage_NuHeat      = SrcTerms.Leakage_NuHeat;
+   InputPara.Src_Leakage_NuHeat_Fac  = SrcTerms.Leakage_NuHeat_Fac;
+   InputPara.Src_Leakage_Opt_Temp    = SrcTerms.Leakage_Opt_Temp;
 #  endif
-   InputPara.Src_User                = SrcTerms.User;
    InputPara.Src_ExactCooling        = SrcTerms.ExactCooling;
 #  ifdef EXACT_COOLING
    InputPara.Src_EC_TEF_N            = SrcTerms.EC_TEF_N;
    InputPara.Src_EC_dtCoef           = SrcTerms.EC_dtCoef;
 #  endif
+   InputPara.Src_User                = SrcTerms.User;
    InputPara.Src_GPU_NPGroup         = SRC_GPU_NPGROUP;
 
 // Grackle
@@ -3516,6 +3538,10 @@ void GetCompound_Makefile( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "CosmicRay",              HOFFSET(Makefile_t,CosmicRay              ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "EoS",                    HOFFSET(Makefile_t,EoS                    ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "BarotropicEoS",          HOFFSET(Makefile_t,BarotropicEoS          ), H5T_NATIVE_INT );
+#  if ( EOS == EOS_NUCLEAR )
+   H5Tinsert( H5_TypeID, "NucTableMode",           HOFFSET(Makefile_t,NucTableMode           ), H5T_NATIVE_INT );
+   H5Tinsert( H5_TypeID, "NucSolver",              HOFFSET(Makefile_t,NucSolver              ), H5T_NATIVE_INT );
+#  endif
    H5Tinsert( H5_TypeID, "ExactCooling",           HOFFSET(Makefile_t,ExactCooling           ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "NeutrinoScheme",         HOFFSET(Makefile_t,NeutrinoScheme         ), H5T_NATIVE_INT );
 
@@ -4016,7 +4042,9 @@ void GetCompound_InputPara( hid_t &H5_TypeID, const int NFieldStored )
    H5Tinsert( H5_TypeID, "MuNorm",                  HOFFSET(InputPara_t,MuNorm                 ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "IsoTemp",                 HOFFSET(InputPara_t,IsoTemp                ), H5T_NATIVE_DOUBLE  );
 #  if ( EOS == EOS_NUCLEAR )
-   H5Tinsert( H5_TypeID, "NucTable",                HOFFSET(InputPara_t,NucTable               ), H5_TypeID_VarStr   );
+   H5Tinsert( H5_TypeID, "Nuc_Table",               HOFFSET(InputPara_t,Nuc_Table              ), H5_TypeID_VarStr   );
+   H5Tinsert( H5_TypeID, "Nuc_IntScheme_Main",      HOFFSET(InputPara_t,Nuc_IntScheme_Main     ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "Nuc_IntScheme_Aux",       HOFFSET(InputPara_t,Nuc_IntScheme_Aux      ), H5T_NATIVE_INT     );
 #  endif
    H5Tinsert( H5_TypeID, "MinMod_Coeff",            HOFFSET(InputPara_t,MinMod_Coeff           ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "MinMod_MaxIter",          HOFFSET(InputPara_t,MinMod_MaxIter         ), H5T_NATIVE_INT     );
@@ -4154,14 +4182,33 @@ void GetCompound_InputPara( hid_t &H5_TypeID, const int NFieldStored )
 // source terms
 #  if ( MODEL == HYDRO )
    H5Tinsert( H5_TypeID, "Src_Deleptonization",     HOFFSET(InputPara_t,Src_Deleptonization    ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Enu",            HOFFSET(InputPara_t,Src_Dlep_Enu           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Rho1",           HOFFSET(InputPara_t,Src_Dlep_Rho1          ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Rho2",           HOFFSET(InputPara_t,Src_Dlep_Rho2          ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Ye1",            HOFFSET(InputPara_t,Src_Dlep_Ye1           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Ye2",            HOFFSET(InputPara_t,Src_Dlep_Ye2           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Yec",            HOFFSET(InputPara_t,Src_Dlep_Yec           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb",           HOFFSET(InputPara_t,Src_Lightbulb          ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb_Lnue",      HOFFSET(InputPara_t,Src_Lightbulb_Lnue     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb_Tnue",      HOFFSET(InputPara_t,Src_Lightbulb_Tnue     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage",             HOFFSET(InputPara_t,Src_Leakage            ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NRadius",     HOFFSET(InputPara_t,Src_Leakage_NRadius    ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NTheta",      HOFFSET(InputPara_t,Src_Leakage_NTheta     ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NPhi",        HOFFSET(InputPara_t,Src_Leakage_NPhi       ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_BinSize_Rad", HOFFSET(InputPara_t,Src_Leakage_BinSize_Rad), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_RadMax",      HOFFSET(InputPara_t,Src_Leakage_RadMax     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_RadMin_Log",  HOFFSET(InputPara_t,Src_Leakage_RadMin_Log ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NuHeat",      HOFFSET(InputPara_t,Src_Leakage_NuHeat     ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NuHeat_Fac",  HOFFSET(InputPara_t,Src_Leakage_NuHeat_Fac ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_Opt_Temp",    HOFFSET(InputPara_t,Src_Leakage_Opt_Temp   ), H5T_NATIVE_INT              );
 #  endif
-   H5Tinsert( H5_TypeID, "Src_User",                HOFFSET(InputPara_t,Src_User               ), H5T_NATIVE_INT              );
-   H5Tinsert( H5_TypeID, "Src_GPU_NPGroup",         HOFFSET(InputPara_t,Src_GPU_NPGroup        ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Src_ExactCooling",        HOFFSET(InputPara_t,Src_ExactCooling       ), H5T_NATIVE_INT              );
 #  ifdef EXACT_COOLING
    H5Tinsert( H5_TypeID, "Src_EC_TEF_N",            HOFFSET(InputPara_t,Src_EC_TEF_N           ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Src_EC_dtCoef",           HOFFSET(InputPara_t,Src_EC_dtCoef          ), H5T_NATIVE_DOUBLE           );
 #  endif
+   H5Tinsert( H5_TypeID, "Src_User",                HOFFSET(InputPara_t,Src_User               ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_GPU_NPGroup",         HOFFSET(InputPara_t,Src_GPU_NPGroup        ), H5T_NATIVE_INT              );
 
 // Grackle
 #  ifdef SUPPORT_GRACKLE

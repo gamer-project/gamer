@@ -360,8 +360,8 @@ void Init_Load_Parameter()
 #  endif
 #  if ( EOS == EOS_NUCLEAR )
    ReadPara->Add( "NUC_TABLE",                   NUC_TABLE,                       Useless_str,     Useless_str,   Useless_str    );
-   ReadPara->Add( "NUC_INT_SCHEME_AUX",         &NUC_INT_SCHEME_AUX,              1,               1,             2              );
    ReadPara->Add( "NUC_INT_SCHEME_MAIN",        &NUC_INT_SCHEME_MAIN,             1,               1,             2              );
+   ReadPara->Add( "NUC_INT_SCHEME_AUX",         &NUC_INT_SCHEME_AUX,              1,               1,             2              );
 #  endif
    ReadPara->Add( "MINMOD_COEFF",               &MINMOD_COEFF,                    1.5,             1.0,           2.0            );
    ReadPara->Add( "MINMOD_MAX_ITER",            &MINMOD_MAX_ITER,                   0,               0,           NoMax_int      );
