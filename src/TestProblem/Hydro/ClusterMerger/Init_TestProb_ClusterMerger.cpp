@@ -586,38 +586,36 @@ void SetParameter()
 //    overwrite the total number of particles
       amr->Par->NPar_Active_AllRank = NPar_AllCluster;
       PRINT_RESET_PARA( amr->Par->NPar_Active_AllRank, FORMAT_LONG, "(PAR_NPAR in Input__Parameter)" );
-   } // if ( OPT__INIT != INIT_BY_RESTART )
 
-
-// (4) load the jet direction table
-   if ( AGN_feedback  &&  JetDirection_case == 2 )
-   {
-//    allocate memories
-      CM_Jet_Theta_table = new double* [ Merger_Coll_NumBHs ];
-      CM_Jet_Phi_table   = new double* [ Merger_Coll_NumBHs ];
-
-      const bool RowMajor_No  = false;                    // load data into the column-major order
-      const bool AllocMem_Yes = true;                     // allocate memory for JetDirection
-      const int  NCol         = 1 + 2*Merger_Coll_NumBHs; // total number of columns to load
-                                                          // target columns: (time, theta_1, phi_1, ...)
-      int Col[NCol];
-      for (int c=0; c<NCol; c++)   Col[c] = c;
-
-      if ( !Aux_CheckFileExist( JetDirection_file ) )
-         Aux_Error( ERROR_INFO, "file \"%s\" does not exist !!\n", JetDirection_file );
-
-      JetDirection_NBin = Aux_LoadTable( JetDirection, JetDirection_file, NCol, Col, RowMajor_No, AllocMem_Yes );
-      CM_Jet_Time_table = JetDirection + 0*JetDirection_NBin;
-
-      for (int c=0; c<Merger_Coll_NumBHs; c++)
+//    (4) load the jet direction table
+      if ( AGN_feedback  &&  JetDirection_case == 2 )
       {
-         CM_Jet_Theta_table[c] = JetDirection + (1+2*c)*JetDirection_NBin;
-         CM_Jet_Phi_table  [c] = JetDirection + (2+2*c)*JetDirection_NBin;
-      }
+//       allocate memories
+         CM_Jet_Theta_table = new double* [ Merger_Coll_NumBHs ];
+         CM_Jet_Phi_table   = new double* [ Merger_Coll_NumBHs ];
 
-      for (int b=0; b<JetDirection_NBin; b++)   CM_Jet_Time_table[b] *= Const_Myr/UNIT_T;
-   } // if ( AGN_feedback  &&  JetDirection_case == 2 )
+         const bool RowMajor_No  = false;                    // load data into the column-major order
+         const bool AllocMem_Yes = true;                     // allocate memory for JetDirection
+         const int  NCol         = 1 + 2*Merger_Coll_NumBHs; // total number of columns to load
+                                                             // target columns: (time, theta_1, phi_1, ...)
+         int Col[NCol];
+         for (int c=0; c<NCol; c++)   Col[c] = c;
 
+         if ( !Aux_CheckFileExist( JetDirection_file ) )
+            Aux_Error( ERROR_INFO, "file \"%s\" does not exist !!\n", JetDirection_file );
+
+         JetDirection_NBin = Aux_LoadTable( JetDirection, JetDirection_file, NCol, Col, RowMajor_No, AllocMem_Yes );
+         CM_Jet_Time_table = JetDirection + 0*JetDirection_NBin;
+
+         for (int c=0; c<Merger_Coll_NumBHs; c++)
+         {
+            CM_Jet_Theta_table[c] = JetDirection + (1+2*c)*JetDirection_NBin;
+            CM_Jet_Phi_table  [c] = JetDirection + (2+2*c)*JetDirection_NBin;
+         }
+
+         for (int b=0; b<JetDirection_NBin; b++)   CM_Jet_Time_table[b] *= Const_Myr/UNIT_T;
+      } // if ( AGN_feedback  &&  JetDirection_case == 2 )
+   } // if ( OPT__INIT != INIT_BY_RESTART )
 
 // (5) reset other general-purpose parameters
 //     --> a helper macro PRINT_WARNING is defined in TestProb.h
@@ -1282,6 +1280,35 @@ void Init_User_ClusterMerger()
    H5_Status = H5Dclose( H5_SetID_UserPara );
    H5_Status = H5Fclose( H5_FileID );
 #  endif // #ifdef SUPPORT_HDF5
+
+// load the jet direction table
+   if ( JetDirection_case == 2 )
+   {
+//    allocate memories
+      CM_Jet_Theta_table = new double* [ Merger_Coll_NumBHs ];
+      CM_Jet_Phi_table   = new double* [ Merger_Coll_NumBHs ];
+
+      const bool RowMajor_No  = false;                    // load data into the column-major order
+      const bool AllocMem_Yes = true;                     // allocate memory for JetDirection
+      const int  NCol         = 1 + 2*Merger_Coll_NumBHs; // total number of columns to load
+                                                          // target columns: (time, theta_1, phi_1, ...)
+      int Col[NCol];
+      for (int c=0; c<NCol; c++)   Col[c] = c;
+
+      if ( !Aux_CheckFileExist( JetDirection_file ) )
+         Aux_Error( ERROR_INFO, "file \"%s\" does not exist !!\n", JetDirection_file );
+
+      JetDirection_NBin = Aux_LoadTable( JetDirection, JetDirection_file, NCol, Col, RowMajor_No, AllocMem_Yes );
+      CM_Jet_Time_table = JetDirection + 0*JetDirection_NBin;
+
+      for (int c=0; c<Merger_Coll_NumBHs; c++)
+      {
+         CM_Jet_Theta_table[c] = JetDirection + (1+2*c)*JetDirection_NBin;
+         CM_Jet_Phi_table  [c] = JetDirection + (2+2*c)*JetDirection_NBin;
+      }
+
+      for (int b=0; b<JetDirection_NBin; b++)   CM_Jet_Time_table[b] *= Const_Myr/UNIT_T;
+   } // if ( JetDirection_case == 2 )
 
 } // FUNCTION : Init_User_ClusterMerger
 
