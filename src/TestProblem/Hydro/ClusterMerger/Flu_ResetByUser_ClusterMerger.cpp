@@ -198,6 +198,9 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
 #        else
          fluid[ENGY] *= DepRatio;
 #        endif
+
+         if ( Idx_Metal != Idx_Undefined )
+            fluid[Idx_Metal] *= DepRatio;
       } // if ( r2[c] <= SQR(R_dep) )
    } // for (int c=0; c<Merger_Coll_NumBHs; c++)
 
