@@ -79,7 +79,7 @@ Procedure for outputting new variables:
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2518)
+// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2519)
 // Description :  Output all simulation data in the HDF5 format, which can be used as a restart file
 //                or loaded by YT
 //
@@ -298,6 +298,7 @@ Procedure for outputting new variables:
 //                                             SF_CREATE_STAR_MAX_GAS_TEMP, SF_CREATE_STAR_MAX_GAS_JEANSL
 //                2517 : 2026/10/11 --> output INIT_T
 //                2518 : 2026/10/24 --> output particle gravitational potential
+//                2519 : 2026/12/13 --> output the number of active particles of each type (Par_NParType)
 //-------------------------------------------------------------------------------------------------------
 void Output_DumpData_Total_HDF5( const char *FileName )
 {
@@ -539,6 +540,44 @@ void Output_DumpData_Total_HDF5( const char *FileName )
 
 
 // 3. output the simulation information
+// 3-0. count the number of active particles of each type (summed over all MPI ranks)
+//      --> must be done by all ranks since it requires communication
+#  ifdef PARTICLE
+   long Par_NParType[PAR_NTYPE];
+   {
+      long NParType_ThisRank[PAR_NTYPE];
+      for (int t=0; t<PAR_NTYPE; t++)   NParType_ThisRank[t] = 0;
+
+      for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
+      {
+//       skip inactive particles
+         if ( amr->Par->Mass[p] < 0.0 )   continue;
+
+         const long ptype = (long)amr->Par->Type[p];
+
+         if ( ptype < 0  ||  ptype >= PAR_NTYPE )
+            Aux_Error( ERROR_INFO, "unrecognized particle type (%ld) for particle %ld !!\n", ptype, p );
+
+         NParType_ThisRank[ptype] ++;
+      }
+
+#     ifdef SERIAL
+      for (int t=0; t<PAR_NTYPE; t++)   Par_NParType[t] = NParType_ThisRank[t];
+#     else
+      MPI_Allreduce( NParType_ThisRank, Par_NParType, PAR_NTYPE, MPI_LONG, MPI_SUM, MPI_COMM_WORLD );
+#     endif
+
+//    consistency check
+      long NParType_Sum = 0;
+      for (int t=0; t<PAR_NTYPE; t++)   NParType_Sum += Par_NParType[t];
+
+      if ( NParType_Sum != amr->Par->NPar_Active_AllRank )
+         Aux_Error( ERROR_INFO, "sum of particles of all types (%ld) != NPar_Active_AllRank (%ld) !!\n",
+                    NParType_Sum, amr->Par->NPar_Active_AllRank );
+   }
+#  endif // #ifdef PARTICLE
+
+
    if ( MPI_Rank == 0 )
    {
 //    3-1. collect all information to be recorded
@@ -550,6 +589,9 @@ void Output_DumpData_Total_HDF5( const char *FileName )
       HDF5_Output_t  HDF5_UserPara;
 
       FillIn_KeyInfo  ( KeyInfo, NFieldStored );
+#     ifdef PARTICLE
+      for (int t=0; t<PAR_NTYPE; t++)   KeyInfo.Par_NParType[t] = Par_NParType[t];
+#     endif
       FillIn_Makefile ( Makefile );
       FillIn_SymConst ( SymConst );
       FillIn_InputPara( InputPara, NFieldStored, FieldLabelOut );
@@ -1912,7 +1954,7 @@ void FillIn_KeyInfo( KeyInfo_t &KeyInfo, const int NFieldStored )
 
    const time_t CalTime = time( NULL );   // calendar time
 
-   KeyInfo.FormatVersion        = 2518;
+   KeyInfo.FormatVersion        = 2519;
    KeyInfo.Model                = MODEL;
    KeyInfo.NLevel               = NLEVEL;
    KeyInfo.NCompFluid           = NCOMP_FLUID;
@@ -3312,6 +3354,9 @@ void GetCompound_KeyInfo( hid_t &H5_TypeID )
 // create the array type
    const hsize_t H5_ArrDims_3Var         = 3;             // array size of [3]
    const hsize_t H5_ArrDims_NLv          = NLEVEL;        // array size of [NLEVEL]
+#  ifdef PARTICLE
+   const hsize_t H5_ArrDims_NParType     = PAR_NTYPE;     // array size of [PAR_NTYPE]
+#  endif
    const hsize_t H5_ArrDims_NConRef      = 1+NCONREF_MAX; // array size of [1+NCONREF_MAX]
 
    const hid_t   H5_TypeID_Arr_3Double   = H5Tarray_create( H5T_NATIVE_DOUBLE, 1, &H5_ArrDims_3Var    );
@@ -3319,6 +3364,9 @@ void GetCompound_KeyInfo( hid_t &H5_TypeID )
    const hid_t   H5_TypeID_Arr_NLvInt    = H5Tarray_create( H5T_NATIVE_INT,    1, &H5_ArrDims_NLv     );
    const hid_t   H5_TypeID_Arr_NLvLong   = H5Tarray_create( H5T_NATIVE_LONG,   1, &H5_ArrDims_NLv     );
    const hid_t   H5_TypeID_Arr_NLvDouble = H5Tarray_create( H5T_NATIVE_DOUBLE, 1, &H5_ArrDims_NLv     );
+#  ifdef PARTICLE
+   const hid_t   H5_TypeID_Arr_NParType  = H5Tarray_create( H5T_NATIVE_LONG,   1, &H5_ArrDims_NParType );
+#  endif
    const hid_t   H5_TypeID_Arr_NConRef   = H5Tarray_create( H5T_NATIVE_DOUBLE, 1, &H5_ArrDims_NConRef );
 
 
@@ -3360,6 +3408,7 @@ void GetCompound_KeyInfo( hid_t &H5_TypeID )
 #  ifdef PARTICLE
    H5Tinsert( H5_TypeID, "Par_NPar",             HOFFSET(KeyInfo_t,Par_NPar            ), H5T_NATIVE_LONG         );
    H5Tinsert( H5_TypeID, "Par_NextPUID",         HOFFSET(KeyInfo_t,Par_NextPUID        ), H5T_NATIVE_LONG         );
+   H5Tinsert( H5_TypeID, "Par_NParType",         HOFFSET(KeyInfo_t,Par_NParType        ), H5_TypeID_Arr_NParType  );
    H5Tinsert( H5_TypeID, "Par_NAttFltStored",    HOFFSET(KeyInfo_t,Par_NAttFltStored   ), H5T_NATIVE_INT          );
    H5Tinsert( H5_TypeID, "Par_NAttIntStored",    HOFFSET(KeyInfo_t,Par_NAttIntStored   ), H5T_NATIVE_INT          );
    H5Tinsert( H5_TypeID, "Float8_Par",           HOFFSET(KeyInfo_t,Float8_Par          ), H5T_NATIVE_INT          );
@@ -3395,6 +3444,9 @@ void GetCompound_KeyInfo( hid_t &H5_TypeID )
    H5_Status = H5Tclose( H5_TypeID_Arr_NLvInt    );
    H5_Status = H5Tclose( H5_TypeID_Arr_NLvLong   );
    H5_Status = H5Tclose( H5_TypeID_Arr_NLvDouble );
+#  ifdef PARTICLE
+   H5_Status = H5Tclose( H5_TypeID_Arr_NParType  );
+#  endif
    H5_Status = H5Tclose( H5_TypeID_Arr_NConRef   );
    H5_Status = H5Tclose( H5_TypeID_VarStr        );
 
