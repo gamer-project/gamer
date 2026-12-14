@@ -230,7 +230,7 @@ SRC_LEAKAGE_BINSIZE_RADIUS    1.0e5       # bin size of linear bins in radius in
 SRC_LEAKAGE_RADIUSMAX         3.0e8       # maximum radius in cm [3.0e8]
 SRC_LEAKAGE_RADIUSMIN_LOG     3.0e7       # minimum radius of logarithmic bins in cm [3.0e7]
 SRC_LEAKAGE_NUHEAT            1           # include a parameterized neutrino heating scheme [1]
-SRC_LEAKAGE_NUHEAT_FAC        1.0         # rescale the parameterized heating rate by SRC_LEAKAGE_NUHEAT_FAC [1.0]
+SRC_LEAKAGE_NUHEAT_FAC        1.0         # rescaling factor for the parameterized neutrino heating rate [1.0]
 SRC_LEAKAGE_OPT_TEMP          2           # temperature computation scheme [2]
                                           # (1=individual cell, 2=binned data)
 SRC_EXACTCOOLING              0           # exact cooling scheme from Townsend (2009) [0] ##HYDRO and EXACT_COOLING ONLY##

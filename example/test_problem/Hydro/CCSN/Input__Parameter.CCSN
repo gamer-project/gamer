@@ -19,6 +19,7 @@ NX0_TOT_X                   160           # number of base-level cells along x
 NX0_TOT_Y                   160           # number of base-level cells along y
 NX0_TOT_Z                   160           # number of base-level cells along z
 OMP_NTHREAD                  32           # number of OpenMP threads (<=0=auto) [-1] ##OPENMP ONLY##
+INIT_T                        0.0         # initial physical time (will be overwritten by A_INIT if COMOVING is on) [0.0]
 END_T                      1000.0         # end physical time (<0=auto -> must be set by test problems or restart) [-1.0]
 END_STEP                     -1           # end step (<0=auto -> must be set by test problems or restart) [-1]
 
@@ -137,7 +138,7 @@ SRC_LEAKAGE_BINSIZE_RADIUS    0.5e5       # bin size of linear bins in radius in
 SRC_LEAKAGE_RADIUSMAX         3.0e8       # maximum radius in cm [3.0e8]
 SRC_LEAKAGE_RADIUSMIN_LOG     3.0e7       # minimum radius of logarithmic bins in cm [3.0e7]
 SRC_LEAKAGE_NUHEAT            1           # include a parameterized neutrino heating scheme [1]
-SRC_LEAKAGE_NUHEAT_FAC        1.0         # rescale the parameterized heating rate by SRC_LEAKAGE_NUHEAT_FAC [1.0]
+SRC_LEAKAGE_NUHEAT_FAC        1.0         # rescaling factor for the parameterized neutrino heating rate [1.0]
 SRC_LEAKAGE_OPT_TEMP          2           # temperature computation scheme [2]
                                           # (1=individual cell, 2=binned data)
 SRC_USER                      0           # user-defined source terms -> edit "Src_User.cpp" [0]
@@ -275,6 +276,7 @@ OPT__OUTPUT_BASE              0           # only output the base-level data [0] 
 OPT__OUTPUT_POT               1           # output gravitational potential [1] ##OPT__OUTPUT_TOTAL ONLY##
 OPT__OUTPUT_PAR_DENS          1           # output the particle or total mass density on grids:
                                           # (0=off, 1=particle mass density, 2=total mass density) [1] ##OPT__OUTPUT_TOTAL ONLY##
+OPT__OUTPUT_PAR_POT           0           # output the gravitational potential interpolated onto each particle [0] ##PARTICLE & GRAVITY & STORE_PAR_POT ONLY##
 OPT__OUTPUT_CC_MAG            1           # output **cell-centered** magnetic field (necessary for yt analysis) [1] ##MHD ONLY##
 OPT__OUTPUT_PRES              1           # output gas pressure [0] ##HYDRO ONLY##
 OPT__OUTPUT_TEMP              1           # output gas temperature [0 (HD) or 1 (SRHD)] ##HYDRO ONLY##
@@ -286,6 +288,7 @@ OPT__OUTPUT_DIVMAG            0           # output |divergence(B)*dh/|B|| [0] ##
 OPT__OUTPUT_LORENTZ           0           # output Lorentz factor [0] ##SRHD ONLY##
 OPT__OUTPUT_3VELOCITY         0           # output 3-velocities [0] ##SRHD ONLY##
 OPT__OUTPUT_ENTHALPY          0           # output reduced enthalpy [1] ##SRHD ONLY##
+OPT__OUTPUT_DUAL_STATUS       0           # output dual-energy status (see DE_UPDATED_BY_* in Macro.h) [0] ##DUAL_ENERGY ONLY##
 OPT__OUTPUT_USER_FIELD        0           # output user-defined derived fields [0] -> edit "Flu_DerivedField_User.cpp"
 OPT__OUTPUT_MODE              2           # (1=const step, 2=const dt, 3=dump table) -> edit "Input__DumpTable" for 3
 OPT__OUTPUT_RESTART           0           # output data immediately after restart [0]
