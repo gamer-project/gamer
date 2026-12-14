@@ -621,7 +621,7 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
 
 //    update BH mass
       for (int c=0; c<Merger_Coll_NumBHs; c++)
-         if ( CurrentMaxLv )
+         if ( CurrentMaxLv  &&  CM_BH_Mdot_tot[c] > 0.0 )
          {
             CM_BH_Mass[c] += CM_BH_Mdot_tot[c] * dt;
 

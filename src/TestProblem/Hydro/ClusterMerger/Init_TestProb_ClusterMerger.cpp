@@ -1238,7 +1238,7 @@ void Init_User_ClusterMerger()
    if ( H5_TypeID_UserPara < 0 )
       Aux_Error( ERROR_INFO, "failed to open the datatype of \"%s\" !!\n", "User/UserPara" );
 
-   LoadField( "Merger_Coll_NumBHs", &RS_Merger_Coll_NumBHs, H5_SetID_UserPara, H5_TypeID_UserPara );
+   LoadField( "Merger_Coll_NumBHs", &Merger_Coll_NumBHs, H5_SetID_UserPara, H5_TypeID_UserPara );
 
 // allocate BH related memories
    AllocateBHVarArray();
