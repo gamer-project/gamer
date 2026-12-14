@@ -39,6 +39,9 @@ SET_GLOBAL( FieldIdx_t Idx_CRay,          Idx_Undefined );
 #ifdef DUAL_ENERGY
 SET_GLOBAL( FieldIdx_t Idx_Dual,          Idx_Undefined );
 #endif
+#ifdef EXACT_COOLING
+SET_GLOBAL( FieldIdx_t Idx_TCool,         Idx_Undefined );
+#endif
 
 // Grackle fields
 SET_GLOBAL( FieldIdx_t Idx_e,             Idx_Undefined );
@@ -101,6 +104,9 @@ SET_GLOBAL( FieldIdx_t Idx_ParFlag,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccX,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccY,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccZ,       Idx_Undefined );
+#endif
+#ifdef STORE_PAR_POT
+SET_GLOBAL( FieldIdx_t Idx_ParPot,        Idx_Undefined );
 #endif
 #ifdef STAR_FORMATION
 SET_GLOBAL( FieldIdx_t Idx_ParCreTime,    Idx_Undefined );

@@ -13,6 +13,10 @@ void Src_WorkBeforeMajorFunc_Lightbulb( const int lv, const double TimeNew, cons
 void Src_WorkBeforeMajorFunc_Leakage( const int lv, const double TimeNew, const double TimeOld, const double dt,
                                       double AuxArray_Flt[], int AuxArray_Int[] );
 #endif
+#ifdef EXACT_COOLING
+void Src_WorkBeforeMajorFunc_ExactCooling( const int lv, const double TimeNew, const double TimeOld, const double dt,
+                                           double AuxArray_Flt[], int AuxArray_Int[] );
+#endif
 
 // this function pointer can be set by a test problem initializer for a user-specified source term
 void (*Src_WorkBeforeMajorFunc_User_Ptr)    ( const int lv, const double TimeNew, const double TimeOld, const double dt,
@@ -60,7 +64,14 @@ void Src_WorkBeforeMajorFunc( const int lv, const double TimeNew, const double T
                                                Src_Leakage_AuxArray_Flt, Src_Leakage_AuxArray_Int );
 #  endif // #if ( MODEL == HYDRO )
 
-// (4) user-specified source term
+#  ifdef EXACT_COOLING
+// (4) exact cooling
+   if ( SrcTerms.ExactCooling )
+      Src_WorkBeforeMajorFunc_ExactCooling   ( lv, TimeNew, TimeOld, dt,
+                                               Src_EC_AuxArray_Flt, Src_EC_AuxArray_Int );
+#  endif
+
+// (5) user-specified source term
 // --> users may not define Src_WorkBeforeMajorFunc_User_Ptr
    if ( SrcTerms.User  &&  Src_WorkBeforeMajorFunc_User_Ptr != NULL )
       Src_WorkBeforeMajorFunc_User_Ptr       ( lv, TimeNew, TimeOld, dt,
