@@ -37,8 +37,23 @@ typedef void (*SrcFunc_t)( real fluid[], const real B[],
 //                *_AuxArrayDevPtr_*        : Auxiliary array pointers
 //                                            --> For GPU, these pointers store the addresses of constant memory arrays,
 //                                                which should NOT be used by host
+//                Dlep_Enu                  : Deleptonization parameter E_nu in MeV
+//                Dlep_Rho1                 : Deleptonization parameter rho_1 in g/cm^3
+//                Dlep_Rho2                 : Deleptonization parameter rho_2 in g/cm^3
+//                Dlep_Ye1                  : Deleptonization parameter Ye_1
+//                Dlep_Ye2                  : Deleptonization parameter Ye_2
+//                Dlep_Yec                  : Deleptonization parameter Ye_c
 //                Lightbulb_Lnue            : Electron neutrino luminosity in erg/s
 //                Lightbulb_Tnue            : Electron neutrino temperature in MeV
+//                Leakage_NRadius           : Number of bin in the radial    direction
+//                Leakage_NTheta            : Number of ray in the polar     direction
+//                Leakage_NPhi              : Number of ray in the azimuthal direction
+//                Leakage_BinSize_Radius    : Bin size of linear bins in radius
+//                Leakage_RadiusMax         : Maximum radius
+//                Leakage_RadiusMin_Log     : Minimum radius of logarithmic bins
+//                Leakage_NuHeat            : Include a parameterized neutrino heating scheme
+//                Leakage_NuHeat_Fac        : Rescaling factor for the parameterized neutrino heating rate
+//                Leakage_Opt_Temp          : Temperature computation scheme
 //                EC_dtCoef                 : Safety factor of the cooling time-step
 //                EC_TCoolInit              : Flag for checking whether the fluid[TCOOL] field has been initialized
 //
