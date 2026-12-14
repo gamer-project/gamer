@@ -1,7 +1,7 @@
 Compilation Flags:
 ========================================
 Enable : MODEL=HYDRO, GRAVITY, GREP, [MHD]
-Disable: UNSPLIT_GRAVITY
+Disable:
 
 EOS    : EOS_GAMMA   (Migration test)
          EOS_NUCLEAR (CCSN)
