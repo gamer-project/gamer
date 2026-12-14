@@ -231,8 +231,8 @@
 #  define NCOMP_PASSIVE_BUILTIN2    0
 # endif
 
-// electron fraction (YE), neutrino heating/cooling rate (DEDT_NU), Ye change rate (DYEDT_NU, leakage scheme only),
-// and temperature initial guess (TEMP_IG)
+// electron fraction (YE), temperature initial guess (TEMP_IG), neutrino heating/cooling rate (DEDT_NU),
+// and Ye change rate (DYEDT_NU, leakage scheme only)
 # if ( EOS == EOS_NUCLEAR )
 # if ( NEUTRINO_SCHEME == LEAKAGE )
 #  define NCOMP_PASSIVE_BUILTIN3    (  3 + ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )  )

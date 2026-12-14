@@ -25,10 +25,10 @@ make -j
 
 ## Running the simulation
 
-1. Copy the `Input_*` files to the simulation directory.
+1. Copy the `Input_*` files to the simulation directory
 
 2. In `Input__Parameter`, set `NUC_TABLE` to the path of the LS220 nuclear EoS table.
-    - The LS220 nuclear EoS table is available from [https://stellarcollapse.org/equationofstate.html](https://stellarcollapse.org/equationofstate.html).
+    - The LS220 nuclear EoS table is available from [https://stellarcollapse.org/equationofstate.html](https://stellarcollapse.org/equationofstate.html)
     - Alternatively, use the following commands to download it:
 ~~~ bash
 SRC=https://stellarcollapse.org/EOS/
@@ -51,7 +51,7 @@ bzip2 -d $FILE
 ~~~
 CUDA ERROR : too many resources requested for launch !!
 ~~~
-    - Solution: Reduce `FLU_BLOCK_SIZE_X` in `include/CUFLU.h` for the target GPU architecture, then recompile GAMER.
+    - Solution: Reduce `FLU_BLOCK_SIZE_X` in `include/CUFLU.h` for the target GPU architecture, then recompile GAMER
 
 - Insufficient GPU memory even with GPU_NSTREAM = 1
     - Description:
@@ -60,9 +60,9 @@ ERROR : CUDA out of memory even with GPU_NSTREAM = 1
         --> Try reducing *_GPU_NPGROUP in Input__Parameter manually (or set to -1) !!
 ~~~
     - Possible solutions:
-        - Reduce the number of processes per GPU.
-        - Manually reduce `*_GPU_NPGROUP` in `Input__Parameter`.
-        - Decrease the resolution of the leakage rays.
+        - Reduce the number of processes per GPU
+        - Manually reduce `*_GPU_NPGROUP` in `Input__Parameter`
+        - Decrease the resolution of the leakage rays
 
 
 ## Visualization
