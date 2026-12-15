@@ -378,13 +378,15 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
 
 //       update BH properties
 //       move BH0 to center of mass
+         if ( !fixBH )
          for (int i=0; i<3; i++)
          {
             CM_BH_Pos[0][i] = ( CM_BH_Mass[0]*CM_BH_Pos[0][i] + CM_BH_Mass[1]*CM_BH_Pos[1][i] ) / ( CM_BH_Mass[0] + CM_BH_Mass[1] );
             CM_BH_Vel[0][i] = ( CM_BH_Mass[0]*CM_BH_Vel[0][i] + CM_BH_Mass[1]*CM_BH_Vel[1][i] ) / ( CM_BH_Mass[0] + CM_BH_Mass[1] );
+            CM_ClusterCen[0][i] = CM_BH_Pos[0][i];
          }
          CM_BH_Mass[0] += CM_BH_Mass[1];
-         CM_BH_Mass[1] = 0.0;
+         CM_BH_Mass[1]  = 0.0;
 
 //       update mass and position of BH particles
 //       NOTE: this assumes that BHs are only supported in a binary merger
