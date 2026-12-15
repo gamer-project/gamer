@@ -429,7 +429,7 @@
 # endif
 
 # if ( EOS == EOS_NUCLEAR )
-#  define FLUX_YE          ( FLUX_NEXT_IDX   )
+#  define FLUX_YE          ( FLUX_NEXT_IDX3   )
 # if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
 #  define FLUX_TEMP_IG     ( FLUX_YE - 1      )
 #  define FLUX_NEXT_NU     ( FLUX_TEMP_IG     )

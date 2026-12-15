@@ -66,7 +66,6 @@ Directory and File Descriptions:
    (3) Postbounce phase:
    --> Generated using FLASH with various setups. All profiles start at 15 ms after core bounce
 
-       s20GREP_SFHo_15ms           : SFHo  EoS
        s20GREP_LS220_nonupres_15ms : LS220 EoS, without neutrino pressure
        s20GREP_LS220_15ms_none     : LS220 EoS, without lightbulb
        s20GREP_LS220_15ms_LB1      : LS220 EoS, with    lightbulb (Lnue = 1.2e52, Tnue = 4 MeV)

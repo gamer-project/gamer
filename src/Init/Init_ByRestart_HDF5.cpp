@@ -2211,8 +2211,8 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
    LoadField( "IsoTemp",                 &RS.IsoTemp,                 SID, TID, NonFatal, &RT.IsoTemp,                  1, NonFatal );
 #  if ( EOS == EOS_NUCLEAR )
    LoadField( "Nuc_Table",               &RS.Nuc_Table,               SID, TID, NonFatal,  RT.Nuc_Table,                1, NonFatal );
-   LoadField( "Nuc_IntScheme_Main",      &RS.Nuc_IntScheme_Main,      SID, TID, NonFatal,  RT.Nuc_IntScheme_Main,       1, NonFatal );
-   LoadField( "Nuc_IntScheme_Aux",       &RS.Nuc_IntScheme_Aux,       SID, TID, NonFatal,  RT.Nuc_IntScheme_Aux,        1, NonFatal );
+   LoadField( "Nuc_IntScheme_Main",      &RS.Nuc_IntScheme_Main,      SID, TID, NonFatal, &RT.Nuc_IntScheme_Main,       1, NonFatal );
+   LoadField( "Nuc_IntScheme_Aux",       &RS.Nuc_IntScheme_Aux,       SID, TID, NonFatal, &RT.Nuc_IntScheme_Aux,        1, NonFatal );
 #  endif
    LoadField( "MinMod_Coeff",            &RS.MinMod_Coeff,            SID, TID, NonFatal, &RT.MinMod_Coeff,             1, NonFatal );
    LoadField( "MinMod_MaxIter",          &RS.MinMod_MaxIter,          SID, TID, NonFatal, &RT.MinMod_MaxIter,           1, NonFatal );
