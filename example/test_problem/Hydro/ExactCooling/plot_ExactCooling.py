@@ -9,7 +9,7 @@ temp_nume = data[:, 2]
 temp_anal = data[:, 3]
 err = data[:, 4]
 tcool_nume = data[:, 5]
-tcool_anal = data[:, 6]
+tcool_anal = data[:, 7]
 
 time /= tcool_anal[0]
 

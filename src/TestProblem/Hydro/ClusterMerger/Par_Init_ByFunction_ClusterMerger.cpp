@@ -21,6 +21,7 @@ extern double     (*Merger_Coll_Vel)[3];
 extern bool         Merger_Coll_LabelCenter;
 extern bool         AGN_feedback;
 extern long        *NPar_EachCluster;
+extern double      *CM_BH_Mass;
 extern FieldIdx_t   Idx_ParHalo;
 // =======================================================================================
 
@@ -286,6 +287,7 @@ void Par_Init_ByFunction_ClusterMerger( const long NPar_ThisRank, const long NPa
          if ( r_min_ThisRank == r_min_AllRank )
          {
             ParType[pidx_min] = PTYPE_BLACK_HOLE;
+            ParMass[pidx_min] = CM_BH_Mass[c];
             NFound_ThisRank = 1;
          }
 
