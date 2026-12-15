@@ -698,6 +698,8 @@ ensure their own data is smooth/consistent there.
 If the `num_patches` attribute is absent, `B_IC` is treated as a plain
 single-level uniform-mesh file, as above.
 
+**Example: `tool/inits/gen_vec_pot_multipatch.py`.**
+
 
 <a name="IC-File-Particles"></a>
 ### Particles
