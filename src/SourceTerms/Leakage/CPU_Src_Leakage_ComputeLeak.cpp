@@ -17,13 +17,18 @@ static const real EXP_OVERFLOW_THRESHOLD = 88.722839;
 
 #ifndef __CUDACC__
 
-// not apply any correction to the leakage profiles for the stability issue
+// apply FLASH-based corrections to the leakage profiles
+// --> disabled due to stability issues
 //#define LEAKAGE_PROF_CORR
 
 extern double CCSN_Leakage_EAve [NType_Neutrino];
 extern double CCSN_Leakage_RadNS[NType_Neutrino];
 
-#endif
+#else
+
+#include "CUFLU_Shared_FluUtility.cu"
+
+#endif // #ifndef __CUDACC__ ... else ...
 
 
 GPU_DEVICE
