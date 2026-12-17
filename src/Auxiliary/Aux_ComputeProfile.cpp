@@ -537,7 +537,6 @@ void Aux_ComputeProfile( Profile_t *Prof[], const double Center[], const double 
                            exit( 1 );
                      }
 
-
 //                   update the profile
                      const int bin = Patch_Bin[TID][LocalID][k][j][i];
 

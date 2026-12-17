@@ -243,12 +243,33 @@ void Init_Load_Parameter()
 
 
 // source terms
+#  if ( MODEL == HYDRO )
    ReadPara->Add( "SRC_DELEPTONIZATION",        &SrcTerms.Deleptonization,        false,           Useless_bool,  Useless_bool   );
+   ReadPara->Add( "SRC_DELEP_ENU",              &SrcTerms.Dlep_Enu,               10.0,            0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_DELEP_RHO1",             &SrcTerms.Dlep_Rho1,              3.0e7,           0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_DELEP_RHO2",             &SrcTerms.Dlep_Rho2,              2.0e13,          0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_DELEP_YE1",              &SrcTerms.Dlep_Ye1,               0.5,             0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_DELEP_YE2",              &SrcTerms.Dlep_Ye2,               0.278,           0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_DELEP_YEC",              &SrcTerms.Dlep_Yec,               0.035,           0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_LIGHTBULB",              &SrcTerms.Lightbulb,              false,           Useless_bool,  Useless_bool   );
+   ReadPara->Add( "SRC_LIGHTBULB_LNUE",         &SrcTerms.Lightbulb_Lnue,         1.0e52,          0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_LIGHTBULB_TNUE",         &SrcTerms.Lightbulb_Tnue,         4.0,             0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_LEAKAGE",                &SrcTerms.Leakage,                false,           Useless_bool,  Useless_bool   );
+   ReadPara->Add( "SRC_LEAKAGE_NRADIUS",        &SrcTerms.Leakage_NRadius,        768,             2,             NoMax_int      );
+   ReadPara->Add( "SRC_LEAKAGE_NTHETA",         &SrcTerms.Leakage_NTheta,         1,               1,             NoMax_int      );
+   ReadPara->Add( "SRC_LEAKAGE_NPHI",           &SrcTerms.Leakage_NPhi,           1,               1,             NoMax_int      );
+   ReadPara->Add( "SRC_LEAKAGE_BINSIZE_RADIUS", &SrcTerms.Leakage_BinSize_Radius, 1.0e5,           Eps_double,    NoMax_double   );
+   ReadPara->Add( "SRC_LEAKAGE_RADIUSMAX",      &SrcTerms.Leakage_RadiusMax,      3.0e8,           Eps_double,    NoMax_double   );
+   ReadPara->Add( "SRC_LEAKAGE_RADIUSMIN_LOG",  &SrcTerms.Leakage_RadiusMin_Log,  3.0e7,           Eps_double,    NoMax_double   );
+   ReadPara->Add( "SRC_LEAKAGE_NUHEAT",         &SrcTerms.Leakage_NuHeat,         true,            Useless_bool,  Useless_bool   );
+   ReadPara->Add( "SRC_LEAKAGE_NUHEAT_FAC",     &SrcTerms.Leakage_NuHeat_Fac,     1.0,             0.0,           NoMax_double   );
+   ReadPara->Add( "SRC_LEAKAGE_OPT_TEMP",       &SrcTerms.Leakage_Opt_Temp, LEAK_TEMP_BINDATA, LEAK_TEMP_INDCELL, LEAK_TEMP_BINDATA );
    ReadPara->Add( "SRC_EXACTCOOLING",           &SrcTerms.ExactCooling,           false,           Useless_bool,  Useless_bool   );
 #  ifdef EXACT_COOLING
    ReadPara->Add( "SRC_EC_TEF_N",               &SrcTerms.EC_TEF_N,               1501,            1,             NoMax_int      );
    ReadPara->Add( "SRC_EC_DTCOEF",              &SrcTerms.EC_dtCoef,             -1.0,             NoMin_double,  NoMax_double   );
 #  endif
+#  endif // #if ( MODEL == HYDRO )
    ReadPara->Add( "SRC_USER",                   &SrcTerms.User,                   false,           Useless_bool,  Useless_bool   );
 // do not check SRC_GPU_NPGROUP since it may be reset by either Init_ResetParameter() or CUAPI_SetMemSize()
    ReadPara->Add( "SRC_GPU_NPGROUP",            &SRC_GPU_NPGROUP,                -1,               NoMin_int,     NoMax_int      );
@@ -336,6 +357,11 @@ void Init_Load_Parameter()
    ReadPara->Add( "ISO_TEMP",                   &ISO_TEMP,                       -1.0,             Eps_double,    NoMax_double   );
 #  else
    ReadPara->Add( "ISO_TEMP",                   &ISO_TEMP,                       __DBL_MAX__,      NoMin_double,  NoMax_double   );
+#  endif
+#  if ( EOS == EOS_NUCLEAR )
+   ReadPara->Add( "NUC_TABLE",                   NUC_TABLE,                       Useless_str,     Useless_str,   Useless_str    );
+   ReadPara->Add( "NUC_INT_SCHEME_MAIN",        &NUC_INT_SCHEME_MAIN,             1,               1,             2              );
+   ReadPara->Add( "NUC_INT_SCHEME_AUX",         &NUC_INT_SCHEME_AUX,              1,               1,             2              );
 #  endif
    ReadPara->Add( "MINMOD_COEFF",               &MINMOD_COEFF,                    1.5,             1.0,           2.0            );
    ReadPara->Add( "MINMOD_MAX_ITER",            &MINMOD_MAX_ITER,                   0,               0,           NoMax_int      );
@@ -433,7 +459,7 @@ void Init_Load_Parameter()
    ReadPara->Add( "OPT__GRA_P5_GRADIENT",       &OPT__GRA_P5_GRADIENT,            false,           Useless_bool,  Useless_bool   );
    ReadPara->Add( "OPT__SELF_GRAVITY",          &OPT__SELF_GRAVITY,               true,            Useless_bool,  Useless_bool   );
    ReadPara->Add( "OPT__EXT_ACC",               &OPT__EXT_ACC,                    0,               0,             1              );
-   ReadPara->Add( "OPT__EXT_POT",               &OPT__EXT_POT,                    0,               0,             2              );
+   ReadPara->Add( "OPT__EXT_POT",               &OPT__EXT_POT,                    0,               0,             3              );
 // do not check the parameters of external potential table here --> do it in Init_LoadExtPotTable()
    ReadPara->Add( "EXT_POT_TABLE_NAME",          EXT_POT_TABLE_NAME,              NoDef_str,       Useless_str,   Useless_str    );
    ReadPara->Add( "EXT_POT_TABLE_NPOINT_X",     &EXT_POT_TABLE_NPOINT[0],        -1,               NoMin_int,     NoMax_int      );
@@ -448,6 +474,16 @@ void Init_Load_Parameter()
 // fix EXT_POT_TABLE_FLOAT8 to -1 for now since this option is not supported yet
    ReadPara->Add( "EXT_POT_TABLE_FLOAT8",       &EXT_POT_TABLE_FLOAT8,           -1,              -1,            -1              );
    ReadPara->Add( "OPT__GRAVITY_EXTRA_MASS",    &OPT__GRAVITY_EXTRA_MASS,         false,           Useless_bool,  Useless_bool   );
+#  ifdef GREP
+   ReadPara->Add( "GREP_CENTER_METHOD",         &GREP_CENTER_METHOD,           GREP_CENTER_POT, GREP_CENTER_BOX, GREP_CENTER_COM );
+   ReadPara->Add( "GREP_MAXITER",               &GREP_MAXITER,                    1000,            100,           NoMax_int      );
+   ReadPara->Add( "GREP_LOGBIN",                &GREP_LOGBIN,                     true,            Useless_bool,  Useless_bool   );
+   ReadPara->Add( "GREP_LOGBINRATIO",           &GREP_LOGBINRATIO,                1.25,            1.0,           NoMax_double   );
+   ReadPara->Add( "GREP_MAXRADIUS",             &GREP_MAXRADIUS,                 -1.0,             NoMin_double,  NoMax_double   );
+   ReadPara->Add( "GREP_MINBINSIZE",            &GREP_MINBINSIZE,                -1.0,             NoMin_double,  NoMax_double   );
+   ReadPara->Add( "GREP_OPT_FIXUP",             &GREP_OPT_FIXUP,                  true,            Useless_bool,  Useless_bool   );
+   ReadPara->Add( "GREP_OPT_PRES",              &GREP_OPT_PRES,        GREP_PRES_BINDATA, GREP_PRES_INDIVCELL, GREP_PRES_BINDATA );
+#  endif
 #  endif // #ifdef GRAVITY
 
 
