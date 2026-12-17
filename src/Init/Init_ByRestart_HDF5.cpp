@@ -1702,6 +1702,10 @@ void Check_Makefile( const char *FileName, const int FormatVersion )
    LoadField( "CosmicRay",              &RS.CosmicRay,              SID, TID, NonFatal, &RT.CosmicRay,              1,    Fatal );
    LoadField( "EoS",                    &RS.EoS,                    SID, TID, NonFatal, &RT.EoS,                    1, NonFatal );
    LoadField( "BarotropicEoS",          &RS.BarotropicEoS,          SID, TID, NonFatal, &RT.BarotropicEoS,          1, NonFatal );
+#  if ( EOS == EOS_NUCLEAR )
+   LoadField( "NucTableMode",           &RS.NucTableMode,           SID, TID, NonFatal, &RT.NucTableMode,           1, NonFatal );
+   LoadField( "NucSolver",              &RS.NucSolver,              SID, TID, NonFatal, &RT.NucSolver,              1, NonFatal );
+#  endif
    LoadField( "ExactCooling",           &RS.ExactCooling,           SID, TID, NonFatal, &RT.ExactCooling,           1, NonFatal );
    LoadField( "NeutrinoScheme",         &RS.NeutrinoScheme,         SID, TID, NonFatal, &RT.NeutrinoScheme,         1, NonFatal );
 
@@ -2206,7 +2210,9 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
    LoadField( "MuNorm",                  &RS.MuNorm,                  SID, TID, NonFatal, &RT.MuNorm,                   1, NonFatal );
    LoadField( "IsoTemp",                 &RS.IsoTemp,                 SID, TID, NonFatal, &RT.IsoTemp,                  1, NonFatal );
 #  if ( EOS == EOS_NUCLEAR )
-   LoadField( "NucTable",                &RS.NucTable,                SID, TID, NonFatal,  RT.NucTable,                 1, NonFatal );
+   LoadField( "Nuc_Table",               &RS.Nuc_Table,               SID, TID, NonFatal,  RT.Nuc_Table,                1, NonFatal );
+   LoadField( "Nuc_IntScheme_Main",      &RS.Nuc_IntScheme_Main,      SID, TID, NonFatal, &RT.Nuc_IntScheme_Main,       1, NonFatal );
+   LoadField( "Nuc_IntScheme_Aux",       &RS.Nuc_IntScheme_Aux,       SID, TID, NonFatal, &RT.Nuc_IntScheme_Aux,        1, NonFatal );
 #  endif
    LoadField( "MinMod_Coeff",            &RS.MinMod_Coeff,            SID, TID, NonFatal, &RT.MinMod_Coeff,             1, NonFatal );
    LoadField( "MinMod_MaxIter",          &RS.MinMod_MaxIter,          SID, TID, NonFatal, &RT.MinMod_MaxIter,           1, NonFatal );
@@ -2319,14 +2325,33 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
 // source terms
 #  if ( MODEL == HYDRO )
    LoadField( "Src_Deleptonization",     &RS.Src_Deleptonization,     SID, TID, NonFatal, &RT.Src_Deleptonization,      1, NonFatal );
+   LoadField( "Src_Dlep_Enu",            &RS.Src_Dlep_Enu,            SID, TID, NonFatal, &RT.Src_Dlep_Enu,             1, NonFatal );
+   LoadField( "Src_Dlep_Rho1",           &RS.Src_Dlep_Rho1,           SID, TID, NonFatal, &RT.Src_Dlep_Rho1,            1, NonFatal );
+   LoadField( "Src_Dlep_Rho2",           &RS.Src_Dlep_Rho2,           SID, TID, NonFatal, &RT.Src_Dlep_Rho2,            1, NonFatal );
+   LoadField( "Src_Dlep_Ye1",            &RS.Src_Dlep_Ye1,            SID, TID, NonFatal, &RT.Src_Dlep_Ye1,             1, NonFatal );
+   LoadField( "Src_Dlep_Ye2",            &RS.Src_Dlep_Ye2,            SID, TID, NonFatal, &RT.Src_Dlep_Ye2,             1, NonFatal );
+   LoadField( "Src_Dlep_Yec",            &RS.Src_Dlep_Yec,            SID, TID, NonFatal, &RT.Src_Dlep_Yec,             1, NonFatal );
+   LoadField( "Src_Lightbulb",           &RS.Src_Lightbulb,           SID, TID, NonFatal, &RT.Src_Lightbulb,            1, NonFatal );
+   LoadField( "Src_Lightbulb_Lnue",      &RS.Src_Lightbulb_Lnue,      SID, TID, NonFatal, &RT.Src_Lightbulb_Lnue,       1, NonFatal );
+   LoadField( "Src_Lightbulb_Tnue",      &RS.Src_Lightbulb_Tnue,      SID, TID, NonFatal, &RT.Src_Lightbulb_Tnue,       1, NonFatal );
+   LoadField( "Src_Leakage",             &RS.Src_Leakage,             SID, TID, NonFatal, &RT.Src_Leakage,              1, NonFatal );
+   LoadField( "Src_Leakage_NRadius",     &RS.Src_Leakage_NRadius,     SID, TID, NonFatal, &RT.Src_Leakage_NRadius,      1, NonFatal );
+   LoadField( "Src_Leakage_NTheta",      &RS.Src_Leakage_NTheta,      SID, TID, NonFatal, &RT.Src_Leakage_NTheta,       1, NonFatal );
+   LoadField( "Src_Leakage_NPhi",        &RS.Src_Leakage_NPhi,        SID, TID, NonFatal, &RT.Src_Leakage_NPhi,         1, NonFatal );
+   LoadField( "Src_Leakage_BinSize_Rad", &RS.Src_Leakage_BinSize_Rad, SID, TID, NonFatal, &RT.Src_Leakage_BinSize_Rad,  1, NonFatal );
+   LoadField( "Src_Leakage_RadMax",      &RS.Src_Leakage_RadMax,      SID, TID, NonFatal, &RT.Src_Leakage_RadMax,       1, NonFatal );
+   LoadField( "Src_Leakage_RadMin_Log",  &RS.Src_Leakage_RadMin_Log,  SID, TID, NonFatal, &RT.Src_Leakage_RadMin_Log,   1, NonFatal );
+   LoadField( "Src_Leakage_NuHeat",      &RS.Src_Leakage_NuHeat,      SID, TID, NonFatal, &RT.Src_Leakage_NuHeat,       1, NonFatal );
+   LoadField( "Src_Leakage_NuHeat_Fac",  &RS.Src_Leakage_NuHeat_Fac,  SID, TID, NonFatal, &RT.Src_Leakage_NuHeat_Fac,   1, NonFatal );
+   LoadField( "Src_Leakage_Opt_Temp",    &RS.Src_Leakage_Opt_Temp,    SID, TID, NonFatal, &RT.Src_Leakage_Opt_Temp,     1, NonFatal );
 #  endif
-   LoadField( "Src_User",                &RS.Src_User,                SID, TID, NonFatal, &RT.Src_User,                 1, NonFatal );
-   LoadField( "Src_GPU_NPGroup",         &RS.Src_GPU_NPGroup,         SID, TID, NonFatal, &RT.Src_GPU_NPGroup,          1, NonFatal );
    LoadField( "Src_ExactCooling",        &RS.Src_ExactCooling,        SID, TID, NonFatal, &RT.Src_ExactCooling,         1, NonFatal );
 #  ifdef EXACT_COOLING
    LoadField( "Src_EC_TEF_N",            &RS.Src_EC_TEF_N,            SID, TID, NonFatal, &RT.Src_EC_TEF_N,             1, NonFatal );
    LoadField( "Src_EC_dtCoef",           &RS.Src_EC_dtCoef,           SID, TID, NonFatal, &RT.Src_EC_dtCoef,            1, NonFatal );
 #  endif
+   LoadField( "Src_User",                &RS.Src_User,                SID, TID, NonFatal, &RT.Src_User,                 1, NonFatal );
+   LoadField( "Src_GPU_NPGroup",         &RS.Src_GPU_NPGroup,         SID, TID, NonFatal, &RT.Src_GPU_NPGroup,          1, NonFatal );
 
 // Grackle
 #  ifdef SUPPORT_GRACKLE

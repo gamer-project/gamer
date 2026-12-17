@@ -3,17 +3,23 @@
 #if ( MODEL == HYDRO )
 
 
-extern bool   CCSN_CC_MaxRefine_Flag1;
-extern bool   CCSN_CC_MaxRefine_Flag2;
-extern int    CCSN_CC_MaxRefine_LV1;
-extern int    CCSN_CC_MaxRefine_LV2;
-extern double CCSN_CC_MaxRefine_Dens1;
-extern double CCSN_CC_MaxRefine_Dens2;
-extern double CCSN_CentralDens;
+extern double CCSN_PeakDens_CGS;
+extern double CCSN_Rsh_Ave;
 
-extern double CCSN_MaxRefine_Rad;
-extern double CCSN_AngRes_Min;
-extern double CCSN_AngRes_Max;
+extern bool   CCSN_Ref_CC_Flag1;
+extern bool   CCSN_Ref_CC_Flag2;
+extern int    CCSN_Ref_CC_MaxLv1;
+extern int    CCSN_Ref_CC_MaxLv2;
+extern double CCSN_Ref_CC_Dens1;
+extern double CCSN_Ref_CC_Dens2;
+extern double CCSN_Ref_MaxLv_Rad_Code;
+extern int    CCSN_Ref_MaxLv_Rad_OutLv;
+extern double CCSN_Ref_BaseRad_Code;
+extern double CCSN_Ref_AngRes_Min_Code;
+extern double CCSN_Ref_AngRes_Max_Code;
+extern double CCSN_Ref_Shock_AngResMax_Code;
+extern double CCSN_Ref_Shock_Rsh_Code;
+extern double CCSN_Ref_Shock_Rad_Code;
 
 
 
@@ -27,12 +33,12 @@ extern double CCSN_AngRes_Max;
 //                       this function will become useless
 //                2. Enabled by the runtime option "OPT__FLAG_USER"
 //
-// Parameter   :  i,j,k       : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
-//                lv          : Refinement level of the target patch
-//                PID         : ID of the target patch
-//                Threshold   : User-provided threshold for the flag operation, which is loaded from the
-//                              file "Input__Flag_User"
-//                              In order of radius_min, radius_max, threshold_dens
+// Parameter   :  i,j,k     : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
+//                lv        : Refinement level of the target patch
+//                PID       : ID of the target patch
+//                Threshold : User-provided threshold for the flag operation, which is loaded from the
+//                            file "Input__Flag_User"
+//                            In order of radius_min, radius_max, threshold_dens
 //
 // Return      :  "true"  if the flag criteria are satisfied
 //                "false" if the flag criteria are not satisfied
@@ -40,8 +46,8 @@ extern double CCSN_AngRes_Max;
 bool Flag_CoreCollapse( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold )
 {
 
-   bool Flag      = false;
-   bool MaxRefine = false;
+   bool Flag     = false;
+   bool Is_MaxLv = false;
 
    const double dh     = amr->dh[lv];
    const double Pos[3] = { amr->patch[0][lv][PID]->EdgeL[0] + (i+0.5)*dh,
@@ -54,29 +60,29 @@ bool Flag_CoreCollapse( const int i, const int j, const int k, const int lv, con
 #  endif
    const double R      = sqrt( SQR(dR[0]) + SQR(dR[1]) + SQR(dR[2]) );
 
-   const double CentralDens = CCSN_CentralDens / UNIT_D;
+   const double CentralDens = CCSN_PeakDens_CGS;
 
 
 // (1) check if the allowed maximum level is reached
-   if      ( CCSN_CC_MaxRefine_Flag1  &&  CentralDens < CCSN_CC_MaxRefine_Dens1 / UNIT_D )
-      MaxRefine = lv >= CCSN_CC_MaxRefine_LV1;
+   if      ( CCSN_Ref_CC_Flag1  &&  CentralDens < CCSN_Ref_CC_Dens1 )
+      Is_MaxLv = lv >= CCSN_Ref_CC_MaxLv1;
 
-   else if ( CCSN_CC_MaxRefine_Flag2  &&  CentralDens < CCSN_CC_MaxRefine_Dens2 / UNIT_D )
-      MaxRefine = lv >= CCSN_CC_MaxRefine_LV2;
+   else if ( CCSN_Ref_CC_Flag2  &&  CentralDens < CCSN_Ref_CC_Dens2 )
+      Is_MaxLv = lv >= CCSN_Ref_CC_MaxLv2;
 
 
-   if ( !MaxRefine ) {
+   if ( !Is_MaxLv )
+   {
 //    (2) check if the minimum angular resolution is reached
-      if ( CCSN_AngRes_Min > 0.0  &&  R * CCSN_AngRes_Min < dh )
+      if ( CCSN_Ref_AngRes_Min_Code > 0.0  &&  R * CCSN_Ref_AngRes_Min_Code < dh )
          Flag = true;
 
-//    (3) always refine to the highest level in the region within r < CCSN_MaxRefine_Rad
-//    (3-a) always refine the innermost cells
+//    (3) always refine the innermost cells
       if ( R < amr->dh[lv] )
          Flag = true;
 
-//    (3-b) refine the region within r < CCSN_MaxRefine_Rad
-      if ( R * UNIT_L < CCSN_MaxRefine_Rad )
+//    (4) always refine to the allowed maximum level for cells with r <= CCSN_Ref_MaxLv_Rad
+      if ( R <= CCSN_Ref_MaxLv_Rad_Code )
          Flag = true;
    }
 
@@ -88,26 +94,25 @@ bool Flag_CoreCollapse( const int i, const int j, const int k, const int lv, con
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Flag_Lightbulb
+// Function    :  Flag_PostBounce
 // Description :  Check if the element (i,j,k) of the input data satisfies the user-defined flag criteria
 //
 // Note        :  1. Invoked by "Flag_Check" using the function pointer "Flag_User_Ptr"
 //                   --> The function pointer may be reset by various test problem initializers, in which case
 //                       this function will become useless
 //                2. Enabled by the runtime option "OPT__FLAG_USER"
-//                3. For lightbulb test problem
 //
-// Parameter   :  i,j,k       : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
-//                lv          : Refinement level of the target patch
-//                PID         : ID of the target patch
-//                Threshold   : User-provided threshold for the flag operation, which is loaded from the
-//                              file "Input__Flag_User"
-//                              In order of radius_min, radius_max, threshold_dens
+// Parameter   :  i,j,k     : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
+//                lv        : Refinement level of the target patch
+//                PID       : ID of the target patch
+//                Threshold : User-provided threshold for the flag operation, which is loaded from the
+//                            file "Input__Flag_User"
+//                            In order of radius_min, radius_max, threshold_dens
 //
 // Return      :  "true"  if the flag criteria are satisfied
 //                "false" if the flag criteria are not satisfied
 //-------------------------------------------------------------------------------------------------------
-bool Flag_Lightbulb( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold )
+bool Flag_PostBounce( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold )
 {
 
    bool Flag = false;
@@ -124,23 +129,22 @@ bool Flag_Lightbulb( const int i, const int j, const int k, const int lv, const 
    const double R = sqrt( SQR(dR[0]) + SQR(dR[1]) + SQR(dR[2]) );
 
 
-// (1) always refine to the highest level in the region within r < CCSN_MaxRefine_Rad
-// (1-a) always refine the innermost cells
+// (1) always refine the innermost cells
    if ( R < amr->dh[lv] )
       Flag = true;
 
-// (1-b) refine the region within r < CCSN_MaxRefine_Rad
-   if ( R * UNIT_L < CCSN_MaxRefine_Rad )
+// (2) always refine to the maximum level for cells with r <= CCSN_Ref_MaxLv_Rad
+   if ( R <= CCSN_Ref_MaxLv_Rad_Code )
       Flag = true;
 
-// (2) check if the minimum angular resolution is reached
-   if ( CCSN_AngRes_Min > 0.0  &&  R * CCSN_AngRes_Min < dh )
+// (3) check if the minimum angular resolution is reached
+   if ( CCSN_Ref_AngRes_Min_Code > 0.0  &&  R * CCSN_Ref_AngRes_Min_Code < dh )
       Flag = true;
 
 
    return Flag;
 
-} // FUNCTION : Flag_Lightbulb
+} // FUNCTION : Flag_PostBounce
 
 
 
@@ -153,9 +157,9 @@ bool Flag_Lightbulb( const int i, const int j, const int k, const int lv, const 
 //                   which must be set by a test problem initializer
 //                2. Enabled by the runtime option "OPT__FLAG_REGION"
 //
-// Parameter   :  i,j,k       : Indices of the target element in the patch ptr[0][lv][PID]
-//                lv          : Refinement level of the target patch
-//                PID         : ID of the target patch
+// Parameter   :  i,j,k : Indices of the target element in the patch ptr[0][lv][PID]
+//                lv    : Refinement level of the target patch
+//                PID   : ID of the target patch
 //
 // Return      :  "true/false"  if the input cell "is/is not" within the region allowed for refinement
 //-------------------------------------------------------------------------------------------------------
@@ -166,7 +170,6 @@ bool Flag_Region_CCSN( const int i, const int j, const int k, const int lv, cons
    const double Pos[3] = { amr->patch[0][lv][PID]->EdgeL[0] + (i+0.5)*dh,
                            amr->patch[0][lv][PID]->EdgeL[1] + (j+0.5)*dh,
                            amr->patch[0][lv][PID]->EdgeL[2] + (k+0.5)*dh  };
-
    bool Within = true;
 
 
@@ -175,12 +178,47 @@ bool Flag_Region_CCSN( const int i, const int j, const int k, const int lv, cons
 #  else
    const double dR [3] = { Pos[0]-amr->BoxCenter[0], Pos[1]-amr->BoxCenter[1], Pos[2]-amr->BoxCenter[2] };
 #  endif
-   const double R     = sqrt( SQR(dR[0]) + SQR(dR[1]) + SQR(dR[2]) );
+   const double R      = sqrt( SQR(dR[0]) + SQR(dR[1]) + SQR(dR[2]) );
 
 
-// check the maximum allowed refinement level based on angular resolution
-   if ( CCSN_AngRes_Max > 0.0  &&  2.0 * R * CCSN_AngRes_Max > dh )
+// (1-1) always allow refinement to the maximum level for cells with r <= CCSN_Ref_MaxLv_Rad
+   if ( R <= CCSN_Ref_MaxLv_Rad_Code )
+   {
+      return true;
+   }
+
+   else
+   {
+//   (1-2) limit the maximum refinement level for cells outside CCSN_Ref_MaxLv_Rad
+     if ( CCSN_Ref_MaxLv_Rad_OutLv >= 0  &&  lv >= CCSN_Ref_MaxLv_Rad_OutLv )
+         return false;
+   }
+
+// (2) check the maximum allowed refinement level based on angular resolution
+   if ( CCSN_Ref_AngRes_Max_Code > 0.0  &&  2.0 * R * CCSN_Ref_AngRes_Max_Code > dh )
       Within = false;
+
+   if ( !Within )   return Within;
+
+// (3) check the maximum allowed refinement level based on the shock-radius-dependent angular resolution
+   if ( CCSN_Ref_Shock_AngResMax_Code           >  0.0           &&
+        CCSN_Ref_Shock_Rsh_Code                 <= CCSN_Rsh_Ave  &&
+        CCSN_Ref_Shock_Rad_Code                 <= R             &&
+        2.0 * R * CCSN_Ref_Shock_AngResMax_Code >  dh               )
+      Within = false;
+
+   if ( !Within )   return Within;
+
+// (4) check allowed maximum refinement level based on distance to the center
+   if ( CCSN_Ref_BaseRad_Code > 0.0 )
+   {
+      int dlv   = 0;
+      int ratio = (int) ( R / CCSN_Ref_BaseRad_Code );
+
+      while ( ratio )   { dlv += 1; ratio >>= 1; }
+
+      if ( lv + dlv >= MAX_LEVEL )  Within = false;
+   }
 
 
    return Within;

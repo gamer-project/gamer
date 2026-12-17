@@ -1,186 +1,261 @@
-#! /usr/bin/env python
-#
-# -*- coding: utf-8 -*-
-#
-#  Purpose:
-#    Compute and plot the averaged profile from GAMER HDF5 data
-#    for comparison with FLASH (if FLASH data are given)
-#
-#    This script will plot 7 quantities in both linear and log scale:
-#      Density, |Vr|, Ye, Temperature, Pressure, Entropy, Potential
-#
+#!/usr/bin/env python3
+"""
+Compute and plot the spherically/azimuthally averaged profiles of the following quantities:
 
+    Density, |Vr|, Ye, Temperature, Pressure, Entropy, Potential
+"""
 
 import matplotlib
 matplotlib.use("Agg")
 
 import os
-import re
+
 import yt
+import h5py
 import numpy as np
 from matplotlib import pyplot as plt
 
-
-### runtime parameter
-# GAMER
-path_gamer = ".."                 # path to the GAMER data (relative path here)
-profile_rad_gamer = (3200, "km")  # maximum radius for GAMER profile (in km)
-idx_gamer = 0,                    # output index for the target time
-dt_pb     = 15                    # relative time to core bounce (in ms)
-
-# FLASH
-include_flash = False                                 # flag to include FLASH data
-path_flash = "/data/ceag/gamer/210409_s20gamer/non"   # path to the FLASH data
-idx_flash  = 435,                                     # output index crossponding to idx_gamer
-tpb_flash  = 0.4097362362170411                       # physical time of core bounce in FLASH data
-
-# matplotlib
 plt.rcParams["font.size"] = 18
 
 
-### retrieve the unit system in GAMER (assumed using length, mass, and time)
-reg_pattern = r"\s*([-+]?\d+\.?\d*[eE]?[-+]?\d*)"
+## Helper functions
+def _yt_addfield_ye(ds):
+    """Add the derived electron fraction field ("gas", "ye")"""
+    def _ye(field, data):
+        return yt.YTArray(data["Ye"].v / data["Dens"].v, "dimensionless")
 
-parfile = os.path.join(path_gamer, "Input__Parameter")
-par     = open(parfile).read()
-
-UNIT_L  = re.findall(r"UNIT_L" + reg_pattern, par)
-UNIT_M  = re.findall(r"UNIT_M" + reg_pattern, par)
-UNIT_T  = re.findall(r"UNIT_T" + reg_pattern, par)
-
-UNIT_L  = float(UNIT_L[0])
-UNIT_M  = float(UNIT_M[0])
-UNIT_T  = float(UNIT_T[0])
-const_G = 6.67428e-8
-
-# compute the unit for potential and pressure
-UNIT_Pot  = UNIT_L**2 / UNIT_T**2
-UNIT_Pres = (UNIT_M / UNIT_L**3) * (UNIT_L / UNIT_T)**2
+    ds.add_field(("gas", "ye"), function = _ye,
+                 units = "dimensionless", sampling_type = "cell")
 
 
-### derived field for GAMER data
-def _ye(field, data):
-    return data["Ye"] / data["Dens"]
+def compute_profile(ds, field_list, mode = "spherical",
+                    rmin = None, rmax = None, nbin = 128, logscale = True):
+    """
+    Compute spherically/azimuthally averaged profiles using yt.create_profile().
+
+    The averaging center is assumed to be at the center of the computational domain.
+
+    Parameters
+    ----------
+    ds : yt.Dataset
+        Preloaded yt dataset.
+    field_list : list of str
+        Names of target fields to profile.
+    mode : {"spherical", "azimuthal"}, optional
+        Geometry of the profile:
+          - "spherical" : spherically averaged profile.
+          - "azimuthal" : azimuthally averaged profile around the Z axis.
+    rmin : float, optional
+        Minimum radial distance for the profile, in code units.
+    rmax : float, optional
+        Maximum radial distance for the profile, in code units.
+    nbin : int, optional
+        Number of bins.
+    logscale : boolean, optional
+        Use logarithmically spaced radial bins.
+
+    Returns
+    -------
+    radius : numpy.ndarray
+        Radial coordinate relative to the domain center, in code units.
+    data_cgs : numpy.ndarray
+        2D array of mass-weighted profile values in CGS units,
+        with shape of (len(radius), len(field_list)).
+    """
+    ## Checks
+    if mode not in ["spherical", "azimuthal"]:
+        raise ValueError(f"Unsupported mode: {mode}")
+
+    ## Preparation
+    center = ds.domain_center.v
+
+    # Set the maximum radius
+    if rmax is None:
+        boxsize   = ds.parameters["BoxSize"]
+
+        if mode == "spherical":
+            rmax_used = 0.5 * np.sqrt(3) * boxsize
+        else:
+            rmax_used = 0.5 * np.sqrt(2) * boxsize
+    else:
+        rmax_used = rmax
+
+    rmax_used = ds.quan(rmax_used, "code_length")
+
+    # Set the coordinate field and source
+    if mode == "spherical":
+        field_coord = "spherical_radius"
+        source      = ds.sphere(center, rmax_used)
+    else:
+        field_coord = "cylindrical_radius"
+        source      = ds.slice(axis = "z", coord = center[2], center = center)
+
+    # Add the Ye derived field
+    _yt_addfield_ye(ds)
+
+    ## Set up the parameters passed to yt.create_profile()
+    kwargs_profile = dict()
+
+    if rmin is None:
+        if logscale:
+            rmin = ds.index.get_smallest_dx()
+        else:
+            rmin = 0.0
+
+    _ = kwargs_profile.setdefault("units",        {field_coord: "code_length"})
+    _ = kwargs_profile.setdefault("logs",         {field_coord: logscale})
+    _ = kwargs_profile.setdefault("weight_field", ("gas", "cell_mass"))
+    _ = kwargs_profile.setdefault("extrema",      {field_coord: (rmin, rmax_used)})
+    _ = kwargs_profile.setdefault("n_bins",       nbin)
+
+    ## Create profile, remove empty bins, and convert data into the CGS unit
+    profile = yt.create_profile(source, field_coord, field_list, **kwargs_profile)
+
+    mask     = (profile.weight != 0.0)
+    radius   = profile.x[mask].v
+    data_cgs = np.column_stack([profile[field][mask].in_cgs().v
+                                for field in field_list])
+
+    return radius, data_cgs
 
 
-### main routine
-for idx, idx_out in enumerate(idx_gamer):
-    ## load data
-    # GAMER
-    quantity_gamer = ["density", "radial_velocity", "ye", "Temp", "Pres", "Entr", "Pote"]
+def plot_profile(fn, field_list, field_label = None, mode = "spherical", time_bounce = None,
+                 rmin = None, rmax = None, nbin = 128, logscale = True):
+    """
+    Plot the spherically/azimuthally averaged profiles of the specified fields, assuming seven fields.
 
-    fn = "Data_{:06d}".format(idx_out)
-    fn = os.path.join(path_gamer, fn)
+    Parameters
+    ----------
+    fn : str
+        Path to the GAMER HDF5 snapshot.
+    field_list : list of str
+        Names of target fields to profile.
+    field_label : list of str
+        Display labels corresponding to the specified fields.
+    mode : str, optional
+        Geometry of the profile:
+          - "spherical" : spherically averaged profile.
+          - "azimuthal" : azimuthally averaged profile around the Z axis.
+    time_bounce : float, optional
+        Bounce time in milliseconds.
+    rmin : float, optional
+        Minimum radial distance for the profile, in code units.
+    rmax : float, optional
+        Maximum radial distance for the profile, in code units.
+    nbin : int, optional
+        Number of bins.
+    logscale : boolean, optional
+        Use logarithmically spaced radial bins.
+    """
+    if field_label is None:
+        field_label = field_list
 
-    ds_gamer = yt.load(fn)
-    ds_gamer.add_field(("gas", "ye"), function = _ye, units = "code_length**3/code_mass")
+    ds = yt.load(fn)
 
-    time = ds_gamer.parameters["Time"][0] + dt_pb
-    print("Load GAMER data at t_pb = {:.4f} from file {}".format(time, fn))
+    ## Obtain required quantities
+    # Get the physical time in ms
+    time_code2ms = ds.time_unit.to("ms").v
+    time = ds.parameters["Time"][0] * time_code2ms
 
-    # compute averaged profile
-    sp = ds_gamer.sphere("c", profile_rad_gamer)
-    profile_gamer = yt.create_profile(sp, "radius", quantity_gamer,
-                                      units = {"radius": "km"},
-                                      weight_field = ("gas", "cell_mass") )
+    # Get the bounce time in ms
+    if time_bounce is None:
+        with h5py.File(fn, "r") as h5obj:
+            time_bounce = h5obj["User"]["UserPara"]["CCSN_BounceTime"] * time_code2ms
 
-    cond_gamer = profile_gamer["density"] != 0.0  # for removing empty bins
+    if time_bounce > 0.0:
+        time_pb  = time - time_bounce
+        time_str = r"$t_\mathrm{pb}$ = " + "{:>7.2f} ms".format(time_pb)
+    else:
+        time_str = r"$t$ = " + "{:>7.2f} ms".format(time)
 
-    # FLASH
-    if include_flash:
-        quantity_flash = "density", "radial_velocity", "ye  ", "temp", "pres", "entr", "gpot"
+    # Get the snapshot index
+    fnidx = os.path.basename(fn).rsplit("_", 1)[1]
+    fnidx = int(fnidx)
 
-        fn = "ccsn1d_hdf5_chk_{:04d}".format(idx_flash[idx])
-        fn = os.path.join(path_flash, fn)
+    ## Compute the profile
+    radius, data_profile = compute_profile(ds, field_list, mode, rmin, rmax, nbin, logscale)
+    radius_km = radius * ds.length_unit.to("km").v
 
-        ds_flash = yt.load(fn)
+    ## Visualization
+    lw = 3
 
-        # relative to core bounce
-        print("load FLASH output at t_pb = {:.4f} from file {}".format(ds_flash.parameters["time"] - tpb_flash, fn))
-
-
-    ## plot
     fig, axes  = plt.subplots(figsize = (20, 16), ncols = 3, nrows = 3)
     axes_ravel = axes.ravel()
 
-    # GAMER
-    color = "r"
-    alpha = 0.5
-    lw = 4
-    ls = "solid"
+    for ax, data, field in zip(axes_ravel, data_profile.T, field_list):
+        # Convert radial velocity to the absolute values
+        if field == "radial_velocity":
+            data = np.abs(data)
 
-    rad_km  = profile_gamer.x.value[cond_gamer]
+        ax.semilogx(radius_km, data, lw = lw)
 
-    for q, ax in zip(quantity_gamer, axes_ravel):
-        # prepare the required profile
-        prof = profile_gamer[q]
-
-        if q == "radial_velocity": prof  = np.abs(prof)
-        if q == "Pres"           : prof *= UNIT_Pres
-        if q == "Pote"           : prof *= UNIT_Pot
-
-        # remove empty bins
-        prof = prof[cond_gamer]
-
-        # combine the radius and profile for sorting
-        foo = np.vstack( [rad_km, prof] ).T
-        foo = foo[ foo[:, 0].argsort() ]
-
-        ax.semilogx(foo.T[0], foo.T[1], label = "GAMER", alpha = alpha, lw = lw, ls = ls, c = color)
-
-    # FLASH
-    if include_flash:
-        color = "b"
-        alpha = 0.5
-        lw = 4
-        ls = "solid"
-
-        rad_km = ds_flash.r["r"] / 1e5
-
-        for q, ax in zip(quantity_flash, axes_ravel):
-            if q == "radial_velocity":
-                prof = np.sqrt(ds_flash.r["velx"]**2 + ds_flash.r["vely"]**2 + ds_flash.r["velz"]**2)
-            else:
-                prof = ds_flash.r[q]
-
-            ax.semilogx(rad_km, prof, label = "FLASH", alpha = alpha, lw = lw, ls = ls, c = color)
-
-
-    ## decoration
-    field_labels = "Density", "|Vr|", "Ye", "Temperature", "Pressure", "Entropy", "Potential"
-
-    for ax, ylabel in zip(axes_ravel, field_labels):
+    # Add label
+    for ax, label in zip(axes_ravel, field_label):
         ax.set_xlabel("Radius (km)")
-        ax.set_ylabel(ylabel)
+        ax.set_ylabel(label)
 
-    # set the yscale of |Vr| to symlog
+    # Set the yscale of |Vr| to symlog
     axes_ravel[1].set_yscale("symlog")
 
-    # remove uncessary axes
+    # Remove unnecessary axes
     fig.delaxes(axes_ravel[-2])
     fig.delaxes(axes_ravel[-1])
 
-    # add legend
-    axes_ravel[-3].legend(loc = "lower right")
-
-    ## savefig
-    # linear scale
+    # Add title
     fig.tight_layout()
 
     fig.subplots_adjust(top = 0.94)
-    fig.suptitle(r"$t_\mathrm{pb} = " + "{:.1f}$ [ms]".format(time))
+    fig.suptitle(time_str)
 
-    fnout = "Data_{:06d}_Profile_linear.png".format(idx_out)
-    fnout = os.path.join(path_gamer, fnout)
+    ## Save figure
+    # Linear scale
+    fnout = "CCSN_Profile_{}_linear_{:06d}.png".format(mode, fnidx)
     plt.savefig(fnout, dpi = 200)
 
-    # switch to log scale for density, temperature, and presssure
-    axes_ravel[0].set_yscale("log")
-    axes_ravel[3].set_yscale("log")
-    axes_ravel[4].set_yscale("log")
+    # Switch to log scale for density, temperature, and pressure
+    for ax, field in zip(axes_ravel, field_list):
+        if field in ["density", "Temp", "pressure"]:
+            ax.set_yscale("log")
 
-    fnout = "Data_{:06d}_Profile_log.png".format(idx_out)
-    fnout = os.path.join(path_gamer, fnout)
-    plt.savefig(fnout, dpi = 200)
+    fnout = "CCSN_Profile_{}_log_{:06d}.png".format(mode, fnidx)
+    fig.savefig(fnout, dpi = 200)
 
     plt.close(fig)
+
+
+# Setting
+fn = "../Data_000000"
+
+field_list = [
+    "density",
+    "radial_velocity",
+    "ye",
+    "Temp",
+    "pressure",
+    "Entr",
+    "Pote",
+]
+
+field_label = [
+    "Density",
+    "|Vr|",
+    "Ye",
+    "Temperature",
+    "Pressure",
+    "Entropy",
+    "Potential",
+]
+
+mode = "spherical"
+rmin = None  # in code units
+rmax = 3000  # in code units
+nbin = 128
+logscale = True
+
+
+# Plot
+plot_profile(fn, field_list, field_label, mode = "spherical",
+             rmin = rmin, rmax = rmax, nbin = nbin, logscale = logscale)
+
+plot_profile(fn, field_list, field_label, mode = "azimuthal",
+             rmin = rmin, rmax = rmax, nbin = nbin, logscale = logscale)

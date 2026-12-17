@@ -180,6 +180,10 @@ struct Makefile_t
    int CosmicRay;
    int EoS;
    int BarotropicEoS;
+#  if ( EOS == EOS_NUCLEAR )
+   int NucTableMode;
+   int NucSolver;
+#  endif
    int ExactCooling;
    int NeutrinoScheme;
 
@@ -614,7 +618,9 @@ struct InputPara_t
    double MuNorm;
    double IsoTemp;
 #  if ( EOS == EOS_NUCLEAR )
-   char  *NucTable;
+   char  *Nuc_Table;
+   int    Nuc_IntScheme_Main;
+   int    Nuc_IntScheme_Aux;
 #  endif
    double MinMod_Coeff;
    int    MinMod_MaxIter;
@@ -727,14 +733,33 @@ struct InputPara_t
 // source terms
 #  if ( MODEL == HYDRO )
    int    Src_Deleptonization;
+   double Src_Dlep_Enu;
+   double Src_Dlep_Rho1;
+   double Src_Dlep_Rho2;
+   double Src_Dlep_Ye1;
+   double Src_Dlep_Ye2;
+   double Src_Dlep_Yec;
+   int    Src_Lightbulb;
+   double Src_Lightbulb_Lnue;
+   double Src_Lightbulb_Tnue;
+   int    Src_Leakage;
+   int    Src_Leakage_NRadius;
+   int    Src_Leakage_NTheta;
+   int    Src_Leakage_NPhi;
+   double Src_Leakage_BinSize_Rad;
+   double Src_Leakage_RadMax;
+   double Src_Leakage_RadMin_Log;
+   int    Src_Leakage_NuHeat;
+   double Src_Leakage_NuHeat_Fac;
+   int    Src_Leakage_Opt_Temp;
 #  endif
-   int    Src_User;
-   int    Src_GPU_NPGroup;
    int    Src_ExactCooling;
 #  ifdef EXACT_COOLING
    int    Src_EC_TEF_N;
    double Src_EC_dtCoef;
 #  endif
+   int    Src_User;
+   int    Src_GPU_NPGroup;
 
 // Grackle
 #  ifdef SUPPORT_GRACKLE

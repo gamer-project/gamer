@@ -1,6 +1,6 @@
 """
 This file generates a toy vector potential for import into GAMER using the
-OPT__INIT_BFIELD_BYFILE parameter. It does the following:
+OPT__INIT_BFIELD_BYVECPOT parameter. It does the following:
 
 1. Generates a uniform coordinate grid
 2. Defines a vector potential on the coordinate grid
@@ -32,6 +32,7 @@ num_chunk = 64  # number of chunk for computing the vector potential sequentiall
 ## Setups
 regex_num = r"\s*([-+]?\d+\.?\d*[eE]?[-+]?\d*)"  # regular expression of all numeric numbers
 ColIdx_IC = {"tovstar_short": (0, 2, 3)}         # column index of radius, density, and pressure in the input profile
+
 
 ## Retrieve the runtime parameters in Input__Parameter
 par = open("../Input__Parameter").read()
@@ -80,7 +81,7 @@ else:
     CCSN_Mag_R0 = float(CCSN_Mag_R0[0]) / UNIT_L
 
 
-# Print used parameters
+## Print used parameters
 print("=" * 13 + " User-defined parameters " + "=" * 13)
 print("NLEVEL                         : {:d}    ".format(NLEVEL))
 print("=" * 13 + " Parameters adopted from Input__Parameter and Input__TestProb " + "=" * 13)
@@ -97,10 +98,10 @@ else:
     print("CCSN_Mag_R0 in Input__TestProb : {:13.7e}".format(CCSN_Mag_R0 * UNIT_L))
 
 
-### Load initial profiles of density and pressure
+## Load initial profiles of density and pressure
 if CCSN_Mag == 0:
     fn = os.path.join("..", CCSN_Prof_File)
-    print("Loading intial profile in {}".format(fn))
+    print("Loading initial profile in {}".format(fn))
     radius, dens, pres = np.genfromtxt(fn, usecols = ColIdx, unpack = True)
     radius /= UNIT_L
 
@@ -113,15 +114,14 @@ if CCSN_Mag == 0:
     pres_c = interp_pres(0.0)
 
 
+## Setting derived fields
 # Number of cells along each dimension of the input grid.
 # This is somewhat arbitrary, but should be chosen in
 # such a way as to adequately resolve the vector potential.
-
 ddims = np.array([NX0_TOT * 2**NLEVEL]*3, dtype='int')
 
 # Left edge and right edge coordinates of the desired
 # simulation domain which will be used in GAMER.
-
 le = np.zeros(3)
 re = np.ones(3) * BOX_SIZE
 ce = 0.5 * (le + re)
@@ -132,35 +132,29 @@ ce = 0.5 * (le + re)
 # We therefore add a buffer of three cells on each side.
 # (Three cells are necessary to solve some corner cases
 # resulting from round-off errors.)
-
 delta = (re-le)/ddims
 ddims += 6
 le -= 3.0*delta
 re += 3.0*delta
 
 # Construct the grid cell edge coordinates
-
 x = np.linspace(le[0], re[0], ddims[0]+1)
 y = np.linspace(le[1], re[1], ddims[1]+1)
 z = np.linspace(le[2], re[2], ddims[2]+1)
 
 # Find the grid cell midpoints
-
 x = 0.5*(x[1:]+x[:-1])
 y = 0.5*(y[1:]+y[:-1])
 z = 0.5*(z[1:]+z[:-1])
 
 
-# Write the ICs to an HDF5 file
-
+## Write the ICs to an HDF5 file
 f = h5py.File("../B_IC", "w")
 
 # Write coordinate arrays
-
 f.create_dataset("x", data=x)
 f.create_dataset("y", data=y)
 f.create_dataset("z", data=z)
-
 
 # Functions for generating vector potential which depends on all three coordinates
 if CCSN_Mag == 0:  # Liu+ 2008
@@ -176,14 +170,12 @@ func_A = {"x": func_Ax,
           "y": func_Ay,
           "z": func_Az }
 
-
-# Use the 1-D coordinate arrays to consruct 2D coordinate arrays
+# Use the 1-D coordinate arrays to construct 2D coordinate arrays
 # that we will use to compute an analytic vector potential
 xx, yy = np.meshgrid(x - ce[0], y - ce[1], sparse=False, indexing='ij')
 xx     = xx[:, :, np.newaxis]
 yy     = yy[:, :, np.newaxis]
 varpi2 = xx * xx + yy * yy
-
 
 # Here we construct the vector potential sequentially to save memory
 for coord in "xyz":
@@ -212,7 +204,5 @@ for coord in "xyz":
 
     f.flush()
 
-
 # Close the file
-
 f.close()

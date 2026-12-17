@@ -117,16 +117,21 @@ void CPU_SrcSolver_IterateAllCells(
          if ( SrcTerms.Lightbulb )
             SrcTerms.Lightbulb_FuncPtr( fluid, B, &SrcTerms, dt, dh, x, y, z, TimeNew, TimeOld, MinDens, MinPres, MinEint, PassiveFloor, &EoS,
                                         SrcTerms.Lightbulb_AuxArrayDevPtr_Flt, SrcTerms.Lightbulb_AuxArrayDevPtr_Int );
-#        endif
+
+//       (3) leakage
+         if ( SrcTerms.Leakage )
+            SrcTerms.Leakage_FuncPtr  ( fluid, B, &SrcTerms, dt, dh, x, y, z, TimeNew, TimeOld, MinDens, MinPres, MinEint, PassiveFloor, &EoS,
+                                        SrcTerms.Leakage_AuxArrayDevPtr_Flt, SrcTerms.Leakage_AuxArrayDevPtr_Int );
+#        endif // if ( MODEL == HYDRO )
 
 #        ifdef EXACT_COOLING
-//       (3) exact cooling
+//       (4) exact cooling
          if ( SrcTerms.ExactCooling )
             SrcTerms.EC_FuncPtr       ( fluid, B, &SrcTerms, dt, dh, x, y, z, TimeNew, TimeOld, MinDens, MinPres, MinEint, PassiveFloor, &EoS,
                                         SrcTerms.EC_AuxArrayDevPtr_Flt,        SrcTerms.EC_AuxArrayDevPtr_Int );
 #        endif
 
-//       (4) user-defined
+//       (5) user-defined
          if ( SrcTerms.User )
             SrcTerms.User_FuncPtr     ( fluid, B, &SrcTerms, dt, dh, x, y, z, TimeNew, TimeOld, MinDens, MinPres, MinEint, PassiveFloor, &EoS,
                                         SrcTerms.User_AuxArrayDevPtr_Flt,      SrcTerms.User_AuxArrayDevPtr_Int );

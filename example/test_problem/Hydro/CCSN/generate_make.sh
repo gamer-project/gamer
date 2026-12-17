@@ -2,6 +2,11 @@
 
 PYTHON=python3
 
-${PYTHON} configure.py --mpi=true --hdf5=true --fftw=FFTW3 --gpu=true --gpu_regcount_flu=255 --debug=false \
-                       --model=HYDRO --flu_scheme=MHM_RP --slope=PPM --mhd=false --gravity=true --unsplit_gravity=false \
-                       --eos=NUCLEAR --nuc_table=TEMP --nuc_solver=ORIG --neutrino=LIGHTBULB --grep=true "$@"
+${PYTHON} configure.py --model=HYDRO --mhd=false --flu_scheme=MHM --slope=PPM --flux=HLLC \
+                       --gravity=true --pot_scheme=SOR --fftw=FFTW3 --unsplit_gravity=false --grep=true \
+                       --eos=NUCLEAR --nuc_table=TEMP --nuc_solver=ORIG \
+                       --neutrino=LEAKAGE \
+                       --hdf5=true --mpi=true --gpu=true --gpu_regcount_flu=255 \
+                       --bitwise_reproducibility=true --debug=false --double=false \
+                       --libyt=false --libyt_patchgroup=false \
+                       "$@"

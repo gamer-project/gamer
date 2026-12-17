@@ -96,7 +96,7 @@ const TestProbID_t
    TESTPROB_HYDRO_GRACKLE_TEST                 =   24,
    TESTPROB_HYDRO_PARTICLE_FLAG                =   25,
    TESTPROB_HYDRO_STAR_FORMATION_THRESHOLD     =   26,
-   TESTPROB_HYDRO_CCSN                         =   30,
+   TESTPROB_HYDRO_CCSN                         =   50,
    TESTPROB_HYDRO_BARRED_POT                   =   51,
    TESTPROB_HYDRO_JET_ICM_WALL                 =   52,
    TESTPROB_HYDRO_CDM_LSS                      =  100,
@@ -654,6 +654,18 @@ const SameInterfaceB_t
    SAME_INTERFACE_B_DEFAULT = -1,
    SAME_INTERFACE_B_NO      = 0,
    SAME_INTERFACE_B_YES     = 1;
+
+
+// leakage source term
+typedef int Leakage_TempScheme_t;
+const Leakage_TempScheme_t
+   LEAK_TEMP_INDCELL = 1,
+   LEAK_TEMP_BINDATA = 2;
+
+typedef int Leakage_Mode_t;
+const Leakage_Mode_t
+   LEAK_MODE_EVOLVE   = 1,
+   LEAK_MODE_RECORD   = 2;
 
 
 // function pointers

@@ -1,5 +1,10 @@
 #include "GAMER.h"
-#include "TestProb.h"
+
+
+#ifdef SUPPORT_HDF5
+static herr_t LoadField( const char *FieldName, void *FieldPtr,
+                         const hid_t H5_SetID_Target, const hid_t H5_TypeID_Target );
+#endif
 
 
 
@@ -8,14 +13,14 @@
 typedef int CCSN_t;
 const CCSN_t
    Migration_Test = 0
-  ,Post_Bounce    = 1
-  ,Core_Collapse  = 2
+  ,CCSN           = 1
   ;
 
 typedef int CCSN_Mag_t;
 const CCSN_Mag_t
-   Liu2008  = 0
-  ,Suwa2007 = 1
+   Liu2008   = 0
+  ,Suwa2007  = 1
+  ,Varma2021 = 2
   ;
 
 static CCSN_t     CCSN_Prob;                       // target CCSN problem
@@ -33,6 +38,13 @@ static int        CCSN_ColIdx_Ye;                  // column index of Ye        
 static int        CCSN_ColIdx_Temp;                // column index of temperature       in the input profile
 static int        CCSN_ColIdx_Omega;               // column index of angular frequency in the input profile
 
+static int        CCSN_Opt_InitEint;               // Mode of obtaining internal energy in SetGridIC()
+                                                   // ( 1=Temp Mode: Eint(dens, temp, [Ye])
+                                                   //   2=Pres Mode: Eint(dens, pres, [Ye]) )
+       bool       CCSN_Is_PostBounce;              // boolean that indicates whether core bounce has occurred
+                                                   // (determined from CCSN_BounceTime and automatically updated in restart runs)
+       double     CCSN_BounceTime = -1.0;          // bounce time in code units
+
 #ifdef MHD
 static CCSN_Mag_t CCSN_Mag;                        // target magnetic field profile
 static double     CCSN_Mag_B0;                     // magnetic field strength
@@ -40,49 +52,69 @@ static double     CCSN_Mag_np;                     // dependence of magnetic fie
 static double     CCSN_Mag_R0;                     // characteristic radius of magnetic field
 #endif
 
-static bool       CCSN_GW_OUTPUT;                  // output GW signals (0=off, 1=on)
-static double     CCSN_GW_DT;                      // output GW signals every CCSN_GW_DT interval
+static int        CCSN_Rot;                        // mode for rotational profile (0:off, 1:analytical, 2:table)
+                                                   // --> analytical formula: Omega(r) = Omega_0 * [ R_0^2 / (r^2 + R_0^2) ],
+                                                   //     where r is the spherical radius
+static double     CCSN_Rot_R0;                     // characteristic radius R_0 in the analytical formula, in cm
+static double     CCSN_Rot_Omega0;                 // central angular frequency Omega_0 in the analytical formula, in rad/s
+static double     CCSN_Rot_Fac;                    // multiplication factor for the tabular rotational profile
 
-static int        CCSN_Eint_Mode;                  // Mode of obtaining internal energy in SetGridIC()
-                                                   // ( 1=Temp Mode: Eint(dens, temp, [Ye])
-                                                   //   2=Pres Mode: Eint(dens, pres, [Ye]) )
+       bool       CCSN_Ref_CC_Flag1;               // flag for enabling maximum refinement level limit 1 in the collapse phase
+       bool       CCSN_Ref_CC_Flag2;               // flag for enabling maximum refinement level limit 2 in the collapse phase
+       int        CCSN_Ref_CC_MaxLv1;              // maximum refinement level when central density is below CCSN_Ref_CC_Dens1
+       int        CCSN_Ref_CC_MaxLv2;              // maximum refinement level when central density is below CCSN_Ref_CC_Dens2
+       double     CCSN_Ref_CC_Dens1;               // central density threshold for refinement level limit 1, in g/cm3
+       double     CCSN_Ref_CC_Dens2;               // central density threshold for refinement level limit 2, in g/cm3
+       double     CCSN_Ref_MaxLv_Rad;              // radius within which maximum refinement is enforced, in cm
+       int        CCSN_Ref_MaxLv_Rad_OutLv;        // maximum refinement level allowed outside the specified radius CCSN_Ref_MaxLv_Rad
+       double     CCSN_Ref_BaseRad;                // characteristic radius for limiting maximum refinement level, in cm
+       double     CCSN_Ref_AngRes_Min;             // minimum angular resolution, in degrees
+       double     CCSN_Ref_AngRes_Max;             // maximum angular resolution, in degrees
+       double     CCSN_Ref_Shock_AngResMax;        // maximum angular resolution for the shock-radius-based criterion, in degrees
+       double     CCSN_Ref_Shock_Rsh;              // average shock radius threshold for activating the shock-radius-based criterion, in cm
+       double     CCSN_Ref_Shock_Rad;              // minimum radius for applying the shock-radius-based criterion, in cm
 
-       bool       CCSN_CC_MaxRefine_Flag1;         // flag for limiting maximum refinement level 1
-       bool       CCSN_CC_MaxRefine_Flag2;         // flag for limiting maximum refinement level 2
-       int        CCSN_CC_MaxRefine_LV1;           // reduced maximum refinement level 1 to this value
-       int        CCSN_CC_MaxRefine_LV2;           // reduced maximum refinement level 2 to this value
-       double     CCSN_CC_MaxRefine_Dens1;         // central density threshold that reduces the maximum refinement level 1
-       double     CCSN_CC_MaxRefine_Dens2;         // central density threshold that reduces the maximum refinement level 2
-       double     CCSN_MaxRefine_Rad;              // radius in cm within which to refine to the maximum allowed level
-       double     CCSN_CC_CentralDensFac;          // factor that reduces the dt constrained by the central density (in cgs) during the core collapse
-       double     CCSN_CC_Red_DT;                  // reduced time step (in s) when the central density exceeds CCSN_CC_CentralDensFac before bounce
-       double     CCSN_LB_TimeFac;                 // factor that scales the dt constrained by lightbulb scheme
-       int        CCSN_CC_Rot;                     // mode for rotational profile (0:off, 1:analytical, 2:table)
-                                                   // --> analytical formula: Omega(r)=Omega_0*[R_0^2/(r^2+R_0^2)], where r is the spherical radius
-       double     CCSN_CC_Rot_R0;                  // characteristic radius R_0 (in cm) in the analytical rotational profile
-       double     CCSN_CC_Rot_Omega0;              // central angular frequency Omega_0 (in rad/s) in the analytical rotational profile
-       double     CCSN_CC_Rot_Fac;                 // multiplication factor for the tabular rotational profile
+       double     CCSN_Dt_CC_Thres_Dens;           // central density threshold for reducing the time-step in the collapse phase, in g/cm3
+       double     CCSN_Dt_CC_TimeStep;             // reduced time-step when the central density exceeds CCSN_Dt_CC_Thres_Dens, in s
+       double     CCSN_Dt_PB_Fac;                  // factor that scales the time-step constrained by the neutrino scheme
+       int        CCSN_Dt_PB_YeMode;               // Ye-based time-step criterion for the neutrino scheme (1=Ye-Ye_min/Ye_max, 2=Ye, 3=none)
+       int        CCSN_Dt_PB_YeMode_Fallback;      // fallback Ye-based time-step criterion for the neutrino scheme when dt below the threshold
+                                                   // (1=Ye-Ye_min/Ye_max, 2=Ye, 3=none)
+       double     CCSN_Dt_PB_YeMode_DtThres;       // time-step threshold for switching to the fallback Ye-based criterion, in code units
 
-       bool       CCSN_Is_PostBounce = false;      // boolean that indicates whether core bounce has occurred
 
-       double     CCSN_AngRes_Min;                 // minimum angular resolution in degree
-       double     CCSN_AngRes_Max;                 // maximum angular resolution in degree
+static bool       CCSN_Output_GW;                  // output GW signals (0=off, 1=on)
+static double     CCSN_Output_GW_Dt;               // output GW signals every CCSN_Output_GW_Dt time interval
+       double     CCSN_Output_PB_Dt;               // output data every CCSN_Output_PB_Dt time interval during the postbounce phase
+
        double     CCSN_Shock_ThresFac_Pres;        // pressure threshold factor for detecting postbounce shock
-       double     CCSN_Shock_ThresFac_Vel;         // velocity threshold facotr for detecting postbounce shock
-       int        CCSN_Shock_Weight;               // weighting of each cell    for detecting postbounce shock (1:volume, 2:1/volume)
+       double     CCSN_Shock_ThresFac_Vel;         // velocity threshold factor for detecting postbounce shock
+       int        CCSN_Shock_Weight;               // weighting of each cell when calculating the average shock radius (1:volume, 2:1/volume)
+
+
+       double     CCSN_Dt_CC_TimeStep_Code;
+       double     CCSN_Ref_MaxLv_Rad_Code;
+       double     CCSN_Ref_BaseRad_Code;
+       double     CCSN_Ref_Shock_Rsh_Code;
+       double     CCSN_Ref_Shock_Rad_Code;
+       double     CCSN_Ref_AngRes_Max_Code;
+       double     CCSN_Ref_AngRes_Min_Code;
+       double     CCSN_Ref_Shock_AngResMax_Code;
 // =======================================================================================
 
 
 // problem-specific function prototypes
-void   Record_CCSN_CentralQuant();
+void   Record_CCSN_BounceTime();
+void   Record_CCSN_Properties();
 void   Record_CCSN_GWSignal();
 void   Detect_CoreBounce();
-void   Detect_Shock();
-double Mis_GetTimeStep_Lightbulb( const int lv, const double dTime_dt );
+void   Compute_ShockRadius();
 double Mis_GetTimeStep_CoreCollapse( const int lv, const double dTime_dt );
+double Mis_GetTimeStep_PostBounce( const int lv, const double dTime_dt );
 bool   Flag_Region_CCSN( const int i, const int j, const int k, const int lv, const int PID );
 bool   Flag_CoreCollapse( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold );
-bool   Flag_Lightbulb( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold );
+bool   Flag_PostBounce( const int i, const int j, const int k, const int lv, const int PID, const double *Threshold );
+
 
 
 
@@ -157,41 +189,123 @@ void LoadInputTestProb( const LoadParaMode_t load_mode, ReadPara_t *ReadPara, HD
 // --> some handy constants (e.g., NoMin_int, Eps_float, ...) are defined in "include/ReadPara.h"
 // --> LOAD_PARA() is defined in "include/TestProb.h"
 // ******************************************************************************************************************************
-// LOAD_PARA( load_mode, "KEY_IN_THE_FILE",          &VARIABLE,                  DEFAULT,      MIN,              MAX               );
+// LOAD_PARA( load_mode, "KEY_IN_THE_FILE",            &VARIABLE,                    DEFAULT,      MIN,              MAX               );
 // ******************************************************************************************************************************
-   LOAD_PARA( load_mode, "CCSN_Prob",                &CCSN_Prob,                -1,            0,                2                 );
-   LOAD_PARA( load_mode, "CCSN_Prof_File",            CCSN_Prof_File,            Useless_str,  Useless_str,      Useless_str       );
+   LOAD_PARA( load_mode, "CCSN_Prob",                  &CCSN_Prob,                  -1,            Migration_Test,   CCSN              );
+   LOAD_PARA( load_mode, "CCSN_Prof_File",              CCSN_Prof_File,              Useless_str,  Useless_str,      Useless_str       );
+   LOAD_PARA( load_mode, "CCSN_Is_PostBounce",         &CCSN_Is_PostBounce,          false,        Useless_bool,     Useless_bool      );
+   LOAD_PARA( load_mode, "CCSN_Opt_InitEint",          &CCSN_Opt_InitEint,           1,            1,                2                 );
 #  ifdef MHD
-   LOAD_PARA( load_mode, "CCSN_Mag",                 &CCSN_Mag,                  1,            0,                1                 );
-   LOAD_PARA( load_mode, "CCSN_Mag_B0",              &CCSN_Mag_B0,               1.0e14,       0.0,              NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Mag_np",              &CCSN_Mag_np,               0.0,          NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Mag_R0",              &CCSN_Mag_R0,               1.0e8,        Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Mag",                   &CCSN_Mag,                    1,            0,                2                 );
+   LOAD_PARA( load_mode, "CCSN_Mag_B0",                &CCSN_Mag_B0,                 1.0e10,       0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Mag_np",                &CCSN_Mag_np,                 0.0,          NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Mag_R0",                &CCSN_Mag_R0,                 1.0e8,        Eps_double,       NoMax_double      );
 #  endif
-   LOAD_PARA( load_mode, "CCSN_GW_OUTPUT",           &CCSN_GW_OUTPUT,            false,        Useless_bool,     Useless_bool      );
-   LOAD_PARA( load_mode, "CCSN_GW_DT",               &CCSN_GW_DT,                1.0,          Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Eint_Mode",           &CCSN_Eint_Mode,            2,            1,                2                 );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_Flag1",  &CCSN_CC_MaxRefine_Flag1,   false,        Useless_bool,     Useless_bool      );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_Flag2",  &CCSN_CC_MaxRefine_Flag2,   false,        Useless_bool,     Useless_bool      );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_LV1",    &CCSN_CC_MaxRefine_LV1,    -1,            NoMin_int,        MAX_LEVEL-1       );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_LV2",    &CCSN_CC_MaxRefine_LV2,    -1,            NoMin_int,        MAX_LEVEL-1       );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_Dens1",  &CCSN_CC_MaxRefine_Dens1,   1.0e11,       0.0,              NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_CC_MaxRefine_Dens2",  &CCSN_CC_MaxRefine_Dens2,   1.0e12,       0.0,              NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_CC_CentralDensFac",   &CCSN_CC_CentralDensFac,    1.0e13,       Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_CC_Red_DT",           &CCSN_CC_Red_DT,            1.0e-5,       Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_LB_TimeFac",          &CCSN_LB_TimeFac,           0.1,          Eps_double,       1.0               );
-   LOAD_PARA( load_mode, "CCSN_CC_Rot",              &CCSN_CC_Rot,               2,            0,                2                 );
-   LOAD_PARA( load_mode, "CCSN_CC_Rot_R0",           &CCSN_CC_Rot_R0,            2.0e8,        Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_CC_Rot_Omega0",       &CCSN_CC_Rot_Omega0,        0.5,          0.0,              NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_CC_Rot_Fac",          &CCSN_CC_Rot_Fac,          -1.0,          NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Is_PostBounce",       &CCSN_Is_PostBounce,        false,        Useless_bool,     Useless_bool      );
-   LOAD_PARA( load_mode, "CCSN_MaxRefine_Rad",       &CCSN_MaxRefine_Rad,        3.0e6,        Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_AngRes_Min",          &CCSN_AngRes_Min,          -1.0,          NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_AngRes_Max",          &CCSN_AngRes_Max,          -1.0,          NoMin_double,     NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Shock_ThresFac_Pres", &CCSN_Shock_ThresFac_Pres,  0.5,          Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Shock_ThresFac_Vel" , &CCSN_Shock_ThresFac_Vel,   0.1,          Eps_double,       NoMax_double      );
-   LOAD_PARA( load_mode, "CCSN_Shock_Weight" ,       &CCSN_Shock_Weight,         2,            1,                2                 );
+   LOAD_PARA( load_mode, "CCSN_Rot",                   &CCSN_Rot,                    0,            0,                2                 );
+   LOAD_PARA( load_mode, "CCSN_Rot_R0",                &CCSN_Rot_R0,                 2.0e8,        Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Rot_Omega0",            &CCSN_Rot_Omega0,             0.5,          0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Rot_Fac",               &CCSN_Rot_Fac,               -1.0,          NoMin_double,     NoMax_double      );
+
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_Flag1",          &CCSN_Ref_CC_Flag1,           false,        Useless_bool,     Useless_bool      );
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_Flag2",          &CCSN_Ref_CC_Flag2,           false,        Useless_bool,     Useless_bool      );
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_MaxLv1",         &CCSN_Ref_CC_MaxLv1,         -1,            NoMin_int,        NoMax_int         );
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_MaxLv2",         &CCSN_Ref_CC_MaxLv2,         -1,            NoMin_int,        NoMax_int         );
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_Dens1",          &CCSN_Ref_CC_Dens1,           1.0e11,       0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_CC_Dens2",          &CCSN_Ref_CC_Dens2,           1.0e12,       0.0,              NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_MaxLv_Rad",         &CCSN_Ref_MaxLv_Rad,          3.0e6,        Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_MaxLv_Rad_OutLv",   &CCSN_Ref_MaxLv_Rad_OutLv,   -1,            NoMin_int,        MAX_LEVEL         );
+   LOAD_PARA( load_mode, "CCSN_Ref_BaseRad",           &CCSN_Ref_BaseRad,           -1.0,          NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_AngRes_Min",        &CCSN_Ref_AngRes_Min,        -1.0,          NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_AngRes_Max",        &CCSN_Ref_AngRes_Max,        -1.0,          NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_Shock_AngResMax",   &CCSN_Ref_Shock_AngResMax,   -1.0,          NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_Shock_Rsh",         &CCSN_Ref_Shock_Rsh,          1.5e7,        Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Ref_Shock_Rad",         &CCSN_Ref_Shock_Rad,          1.5e7,        Eps_double,       NoMax_double      );
+
+   LOAD_PARA( load_mode, "CCSN_Dt_CC_Thres_Dens",      &CCSN_Dt_CC_Thres_Dens,       1.0e13,       Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Dt_CC_TimeStep",        &CCSN_Dt_CC_TimeStep,         1.0e-5,       Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Dt_PB_Fac",             &CCSN_Dt_PB_Fac,              0.01,         Eps_double,       1.0               );
+   LOAD_PARA( load_mode, "CCSN_Dt_PB_YeMode",          &CCSN_Dt_PB_YeMode,           1,            1,                3                 );
+   LOAD_PARA( load_mode, "CCSN_Dt_PB_YeMode_Fallback", &CCSN_Dt_PB_YeMode_Fallback,  2,            1,                3                 );
+   LOAD_PARA( load_mode, "CCSN_Dt_PB_YeMode_DtThres",  &CCSN_Dt_PB_YeMode_DtThres,  -1.0,          NoMin_double,     NoMax_double      );
+
+   LOAD_PARA( load_mode, "CCSN_Output_GW",             &CCSN_Output_GW,              false,        Useless_bool,     Useless_bool      );
+   LOAD_PARA( load_mode, "CCSN_Output_GW_Dt",          &CCSN_Output_GW_Dt,           1.0,          Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Output_PB_Dt",          &CCSN_Output_PB_Dt,          -1.0,          NoMin_double,     NoMax_double      );
+
+   LOAD_PARA( load_mode, "CCSN_Shock_ThresFac_Pres",   &CCSN_Shock_ThresFac_Pres,    0.5,          Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Shock_ThresFac_Vel",    &CCSN_Shock_ThresFac_Vel,     0.1,          Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CCSN_Shock_Weight",          &CCSN_Shock_Weight,           2,            1,                2                 );
 
 } // FUNCITON : LoadInputTestProb
+
+
+
+#ifdef SUPPORT_HDF5
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Output_HDF5_UserPara_CCSN
+// Description :  Store user-specified parameters in an HDF5 snapshot at User/UserPara
+//
+// Note        :  1. This function is only called by the root MPI rank
+//                2. Support int, uint, long, ulong, bool, float, double, and string datatypes
+//                3. HDF5_UserPara MUST store at least one parameter
+//                4. The data pointer (i.e., the second argument passed to HDF5_UserPara->Add()) MUST persist outside this function (e.g., global variables)
+//                5. Linked to the function pointer Output_HDF5_UserPara_Ptr
+//
+// Parameter   :  HDF5_UserPara : Structure storing all parameters to be written
+//
+// Return      :  None
+//-------------------------------------------------------------------------------------------------------
+void Output_HDF5_UserPara_CCSN( HDF5_Output_t *HDF5_UserPara )
+{
+
+   HDF5_UserPara->Add( "CCSN_BounceTime", &CCSN_BounceTime );
+
+} // FUNCTION : Output_HDF5_UserPara_CCSN
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Input_HDF5_UserPara_CCSN
+// Description :  Load user-specified parameters stored in an HDF5 snapshot at User/UserPara
+//
+// Note        :  1. Support int, uint, long, ulong, bool, float, double, and string datatypes
+//
+// Parameter   :  None
+//
+// Return      :  None
+//-------------------------------------------------------------------------------------------------------
+void Input_HDF5_UserPara_CCSN()
+{
+
+   const char   FileName[] = "RESTART";
+         hid_t  H5_FileID, H5_SetID_UserPara, H5_TypeID_UserPara;
+         herr_t H5_Status;
+
+// (1) open the HDF5 file
+   H5_FileID = H5Fopen( FileName, H5F_ACC_RDONLY, H5P_DEFAULT );
+   if ( H5_FileID < 0 )
+      Aux_Error( ERROR_INFO, "failed to open the restart HDF5 file \"%s\" !!\n", FileName );
+
+   H5_SetID_UserPara  = H5Dopen( H5_FileID, "User/UserPara", H5P_DEFAULT );
+   if ( H5_SetID_UserPara < 0 )
+      Aux_Error( ERROR_INFO, "failed to open the dataset \"%s\" !!\n", "User/UserPara" );
+
+   H5_TypeID_UserPara = H5Dget_type( H5_SetID_UserPara );
+   if ( H5_TypeID_UserPara < 0 )
+      Aux_Error( ERROR_INFO, "failed to open the datatype of \"%s\" !!\n", "User/UserPara" );
+
+
+// (2) load all target fields in User/UserPara one-by-one (by all ranks)
+   LoadField( "CCSN_BounceTime", &CCSN_BounceTime, H5_SetID_UserPara, H5_TypeID_UserPara );
+
+
+// (3) close all objects
+   H5_Status = H5Tclose( H5_TypeID_UserPara );
+   H5_Status = H5Dclose( H5_SetID_UserPara );
+   H5_Status = H5Fclose( H5_FileID );
+
+} // FUNCTION : Input_HDF5_UserPara_CCSN
+#endif
 
 
 
@@ -217,7 +331,7 @@ void SetParameter()
 
 
 // (1) load the problem-specific runtime parameters
-// (1-1) read parameters from Input__TestProb
+// (1-1-1) read parameters from Input__TestProb
    const char FileName[] = "Input__TestProb";
    ReadPara_t *ReadPara  = new ReadPara_t;
 
@@ -227,6 +341,14 @@ void SetParameter()
 
    delete ReadPara;
 
+//###REVISE: Use Input_HDF5_UserPara_Ptr() instead once PR 535 is merged.
+//           Since Init_ByRestart_HDF5() is invoked after SetParameter(),
+//           Init_User_Ptr() is required to update dependent variables.
+// (1-1-2) load parameters at User/UserPara from HDF5 snapshots to determine dependent variables
+#  ifdef SUPPORT_HDF5
+   if ( OPT__INIT == INIT_BY_RESTART )   Input_HDF5_UserPara_CCSN();
+#  endif
+
 // (1-2) set the default values
    switch ( CCSN_Prob )
    {
@@ -235,113 +357,195 @@ void SetParameter()
                             CCSN_TargetCols[4] = -1;  CCSN_TargetCols[5] = -1;  CCSN_TargetCols[6] = -1;
                             CCSN_ColIdx_R      =  0;  CCSN_ColIdx_Dens   =  2;  CCSN_ColIdx_Pres   =  3;  CCSN_ColIdx_Velr   =  1;
                             CCSN_ColIdx_Ye     = -1;  CCSN_ColIdx_Temp   = -1;  CCSN_ColIdx_Omega  = -1;
-                            sprintf( CCSN_Name, "GREP migration test" );
+                            sprintf( CCSN_Name, "Migration Test (GREP)" );
                             break;
 
-      case Post_Bounce    : CCSN_NCol = 6;
-                            CCSN_TargetCols[0] =  0;  CCSN_TargetCols[1] =  1;  CCSN_TargetCols[2] =  2;  CCSN_TargetCols[3] =  3;
-                            CCSN_TargetCols[4] =  4;  CCSN_TargetCols[5] =  5;  CCSN_TargetCols[6] = -1;
-                            CCSN_ColIdx_R      =  0;  CCSN_ColIdx_Dens   =  1;  CCSN_ColIdx_Pres   =  5;  CCSN_ColIdx_Velr   =  3;
-                            CCSN_ColIdx_Ye     =  4;  CCSN_ColIdx_Temp   =  2;  CCSN_ColIdx_Omega  = -1;
-                            sprintf( CCSN_Name, "Post bounce test" );
-                            break;
-
-      case Core_Collapse  : CCSN_NCol = 7;
+      case CCSN           : CCSN_NCol = 7;
                             CCSN_TargetCols[0] =  0;  CCSN_TargetCols[1] =  1;  CCSN_TargetCols[2] =  2;  CCSN_TargetCols[3] =  3;
                             CCSN_TargetCols[4] =  4;  CCSN_TargetCols[5] =  5;  CCSN_TargetCols[6] =  6;
                             CCSN_ColIdx_R      =  0;  CCSN_ColIdx_Dens   =  1;  CCSN_ColIdx_Pres   =  5;  CCSN_ColIdx_Velr   =  3;
                             CCSN_ColIdx_Ye     =  4;  CCSN_ColIdx_Temp   =  2;  CCSN_ColIdx_Omega  =  6;
-                            sprintf( CCSN_Name, "Core collapse test" );
+                            sprintf( CCSN_Name, "CCSN" );
                             break;
 
       default             : Aux_Error( ERROR_INFO, "unsupported CCSN problem (%d) !!\n", CCSN_Prob );
    } // switch ( CCSN_Prob )
 
-// (1-3) check the runtime parameters
-   if ( CCSN_Eint_Mode == 1 )
-   {
-#     if ( EOS != EOS_NUCLEAR )
-      Aux_Error( ERROR_INFO, "Temperature mode for initializing grids only works with EOS_NUCLEAR !!\n" );
-#     endif
-
-      if ( CCSN_Prob == Migration_Test )
-         Aux_Error( ERROR_INFO, "Temperature mode for initializing grids is not supported in Migration Test yet!!\n" );
-   }
-
-// do not need to check core bounce in the migration test
+// (1-3) check and update the runtime parameters
+// (1-3-1) determine CCSN_Is_PostBounce
+//         --> Migration Test: always False
+//         --> CCSN :
+//            --> fresh   : set by the runtime parameter
+//            --> restart : determined from CCSN_BounceTime in the HDF5 snapshot
    if ( CCSN_Prob == Migration_Test )
-      CCSN_Is_PostBounce = 1;
-
-// check OPT__FLAG_REGION is disabled for the migration test
-   if ( CCSN_Prob == Migration_Test  &&  OPT__FLAG_REGION )
-      Aux_Error( ERROR_INFO, "%s is not supported for %s = %s !!\n", "OPT__FLAG_REGION", "CCSN_Prob", Migration_Test );
-
-   if (  ( CCSN_Is_PostBounce == 0 )  &&  ( CCSN_Prob == Post_Bounce )  )
-      Aux_Error( ERROR_INFO, "Incorrect parameter %s = %d !!\n", "CCSN_Is_PostBounce", CCSN_Is_PostBounce );
-
-// check and set default runtime parameters for core collapse test
-   if ( CCSN_Prob == Core_Collapse )
    {
-//    CCSN_CC_Red_DT should be smaller than DT__MAX * UNIT_T
-      if ( CCSN_CC_Red_DT > DT__MAX * UNIT_T )
-         Aux_Error( ERROR_INFO, "%s = %13.7e should be smaller than %s = %13.7e !!\n", "CCSN_CC_Red_DT",
-                    CCSN_CC_Red_DT, "DT__MAX * UNIT_T", DT__MAX * UNIT_T );
+      CCSN_Is_PostBounce = 0;
+   }
 
-      if ( CCSN_CC_MaxRefine_Flag1 ) {
-//       set CCSN_CC_MaxRefine_LV1 to default value
-         if ( CCSN_CC_MaxRefine_LV1 < 0 ) {
-            CCSN_CC_MaxRefine_LV1 = MAX_LEVEL-2;
-            PRINT_RESET_PARA( CCSN_CC_MaxRefine_LV1, FORMAT_INT, "" );
+   else
+   {
+      if ( OPT__INIT == INIT_BY_RESTART )
+      {
+         CCSN_Is_PostBounce = ( CCSN_BounceTime > 0.0 ) ? 1 : 0;
+         PRINT_RESET_PARA( CCSN_Is_PostBounce, FORMAT_INT, "" );
+      }
+   }
+
+//###REVISE: move sanity checks to Validate() and update Init_TestProb_Hydro_CCSN()
+#  if ( EOS != EOS_NUCLEAR )
+   if ( CCSN_Opt_InitEint == 1 )
+      Aux_Error( ERROR_INFO, "Temperature mode for initializing grids only works with EOS_NUCLEAR !!\n" );
+#  endif
+
+// (1-3-2) check runtime parameters related to OPT__FLAG_REGION
+   if ( OPT__FLAG_REGION )
+   {
+      if ( CCSN_Prob == Migration_Test )
+         Aux_Error( ERROR_INFO, "OPT__FLAG_REGION is not supported for Migration_Test !!\n" );
+   }
+
+   else
+   {
+      if ( CCSN_Ref_AngRes_Max > 0.0 )
+         Aux_Error( ERROR_INFO, "OPT__FLAG_REGION is disabled for CCSN_Ref_AngRes_Max (%14.7e) !!\n", CCSN_Ref_AngRes_Max );
+
+      if ( CCSN_Ref_Shock_AngResMax > 0.0 )
+         Aux_Error( ERROR_INFO, "OPT__FLAG_REGION is disabled for CCSN_Ref_Shock_AngResMax (%14.7e) !!\n", CCSN_Ref_Shock_AngResMax );
+
+      if ( CCSN_Ref_BaseRad > 0.0 )
+         Aux_Error( ERROR_INFO, "OPT__FLAG_REGION is disabled for CCSN_Ref_BaseRad (%14.7e) !!\n", CCSN_Ref_BaseRad );
+   }
+
+// (1-3-3) checks for the migration test
+   if ( CCSN_Prob == Migration_Test )
+   {
+      if ( CCSN_Opt_InitEint == 1 )
+         Aux_Error( ERROR_INFO, "Temperature mode for initializing grids is not supported in Migration Test yet !!\n" );
+
+      if ( CCSN_Rot == 2 )
+         Aux_Error( ERROR_INFO, "unsupported CCSN_Rot (%d) for Migration Test !!\n", CCSN_Rot );
+   }
+
+// (1-3-4) checks and setting for the CCSN problems
+   if ( CCSN_Prob == CCSN )
+   {
+//    collapse phase
+      if ( ! CCSN_Is_PostBounce )
+      {
+//       CCSN_Dt_CC_TimeStep should be smaller than DT__MAX * UNIT_T
+         if ( CCSN_Dt_CC_TimeStep > DT__MAX * UNIT_T )
+            Aux_Error( ERROR_INFO, "CCSN_Dt_CC_TimeStep (%14.7e) should be smaller than DT__MAX * UNIT_T (%14.7e) !!\n",
+                       CCSN_Dt_CC_TimeStep, DT__MAX * UNIT_T );
+
+         if ( CCSN_Ref_CC_Flag1 )
+         {
+//          set CCSN_Ref_CC_MaxLv1 to default value
+            if ( CCSN_Ref_CC_MaxLv1 < 0 )
+            {
+               CCSN_Ref_CC_MaxLv1 = MAX_LEVEL-2;
+               PRINT_RESET_PARA( CCSN_Ref_CC_MaxLv1, FORMAT_INT, "" );
+            }
+
+            if ( CCSN_Ref_CC_MaxLv1 >= MAX_LEVEL )
+               Aux_Error( ERROR_INFO, "CCSN_Ref_CC_MaxLv1 (%d) should be smaller than MAX_LEVEL (%d) !!\n",
+                          CCSN_Ref_CC_MaxLv1, MAX_LEVEL );
          }
+
+         if ( CCSN_Ref_CC_Flag2 )
+         {
+//          set CCSN_Ref_CC_MaxLv2 to default value
+            if ( CCSN_Ref_CC_MaxLv2 < 0 )
+            {
+               CCSN_Ref_CC_MaxLv2 = MAX_LEVEL-1;
+               PRINT_RESET_PARA( CCSN_Ref_CC_MaxLv2, FORMAT_INT, "" );
+            }
+
+            if ( CCSN_Ref_CC_MaxLv2 >= MAX_LEVEL )
+               Aux_Error( ERROR_INFO, "CCSN_Ref_CC_MaxLv2 (%d) should be smaller than MAX_LEVEL (%d) !!\n",
+                          CCSN_Ref_CC_MaxLv2, MAX_LEVEL );
+
+//          CCSN_Ref_CC_MaxLv1 should be smaller than CCSN_Ref_CC_MaxLv2
+            if (  CCSN_Ref_CC_Flag1  &&  ( CCSN_Ref_CC_MaxLv2 <= CCSN_Ref_CC_MaxLv1 )  )
+               Aux_Error( ERROR_INFO, "CCSN_Ref_CC_MaxLv1 (%d) should be smaller than CCSN_Ref_CC_MaxLv2 (%d) !!\n",
+                          CCSN_Ref_CC_MaxLv1, CCSN_Ref_CC_MaxLv2 );
+
+//          CCSN_Ref_CC_Dens2 should be larger than CCSN_Ref_CC_Dens1
+            if (  CCSN_Ref_CC_Flag1  &&  ( CCSN_Ref_CC_Dens2 <= CCSN_Ref_CC_Dens1 )  )
+               Aux_Error( ERROR_INFO, "CCSN_Ref_CC_Dens2 (%14.7e) should be larger than CCSN_Ref_CC_Dens1 (%14.7e) !!\n",
+                          CCSN_Ref_CC_Dens2, CCSN_Ref_CC_Dens1 );
+         }
+
+//       do not mix formulated-rotation and CCSN_Rot_Fac
+         if ( CCSN_Rot == 1  &&  CCSN_Rot_Fac > 0.0 )
+            Aux_Error( ERROR_INFO, "CCSN_Rot (%d) and CCSN_Rot_Fac shouldn't be mixed !!\n", CCSN_Rot );
+
+         if ( ! SrcTerms.Deleptonization )
+            Aux_Error( ERROR_INFO, "SRC_DELEPTONIZATION must be enabled in the collapse phase !!\n" );
+
+#        if ( NEUTRINO_SCHEME == LIGHTBULB )
+         if ( SrcTerms.Lightbulb )
+            Aux_Error( ERROR_INFO, "SRC_LIGHTBULB must be disabled in the collapse phase !!\n" );
+#        endif
+
+#        if ( NEUTRINO_SCHEME == LEAKAGE )
+         if ( SrcTerms.Leakage )
+            Aux_Error( ERROR_INFO, "SRC_LEAKAGE must be disabled in the collapse phase !!\n" );
+#        endif
       }
 
-      if ( CCSN_CC_MaxRefine_Flag2 ) {
-//       set CCSN_CC_MaxRefine_LV2 to default value
-         if ( CCSN_CC_MaxRefine_LV2 < 0 ) {
-            CCSN_CC_MaxRefine_LV2 = MAX_LEVEL-1;
-            PRINT_RESET_PARA( CCSN_CC_MaxRefine_LV2, FORMAT_INT, "" );
+//    postbounce phase
+      else
+      {
+//       update OUTPUT_DT according to CCSN_Output_PB_Dt
+         if ( CCSN_Output_PB_Dt > 0.0 )
+         {
+            OUTPUT_DT = CCSN_Output_PB_Dt;
+            PRINT_RESET_PARA( OUTPUT_DT, FORMAT_REAL, "" );
          }
-//       CCSN_CC_MaxRefine_LV1 should be smaller than CCSN_CC_MaxRefine_LV2
-         if (  CCSN_CC_MaxRefine_Flag1  &&  ( CCSN_CC_MaxRefine_LV2 <= CCSN_CC_MaxRefine_LV1 )  )
-            Aux_Error( ERROR_INFO, "%s = %d should be smaller than %s = %d !!\n", "CCSN_CC_MaxRefine_LV1",
-                       CCSN_CC_MaxRefine_LV1, "CCSN_CC_MaxRefine_LV2", CCSN_CC_MaxRefine_LV2   );
-//       CCSN_CC_MaxRefine_Dens2 should be larger than CCSN_CC_MaxRefine_Dens1
-         if (  CCSN_CC_MaxRefine_Flag1  &&  ( CCSN_CC_MaxRefine_Dens2 <= CCSN_CC_MaxRefine_Dens1 )  )
-            Aux_Error( ERROR_INFO, "%s = %13.7e should be larger than $s = %13.7e !!\n", "CCSN_CC_MaxRefine_Dens2",
-                       CCSN_CC_MaxRefine_Dens2, "CCSN_CC_MaxRefine_Dens1", CCSN_CC_MaxRefine_Dens1 );
-      }
 
-//    do not mix formulated-rotation and CCSN_CC_Rot_Fac
-      if ( CCSN_CC_Rot == 1  &&  CCSN_CC_Rot_Fac > 0.0 )
-         Aux_Error( ERROR_INFO, "%s = %d and %s shouldn't be mixed\n", "CCSN_CC_Rot", CCSN_CC_Rot, "CCSN_CC_Rot_Fac" );
+         if ( SrcTerms.Deleptonization )
+            Aux_Error( ERROR_INFO, "SRC_DELEPTONIZATION must be disabled in the postbounce phase !!\n" );
 
-//    core bounce must be disabled for core collapse
-      if ( CCSN_Is_PostBounce == 1 )
-         Aux_Error( ERROR_INFO, "Incorrect parameter %s = %d !!\n", "CCSN_Is_PostBounce", CCSN_Is_PostBounce );
-   }
+#        if ( NEUTRINO_SCHEME == LIGHTBULB )
+         if ( ! SrcTerms.Lightbulb )
+            Aux_Error( ERROR_INFO, "SRC_LIGHTBULB must be enabled in the postbounce phase !!\n" );
+#        endif
 
-// check OPT__FLAG_REGION is enabled for CCSN_AngRes_Max and convert degree to radian
-   const double Deg2Rad = M_PI/180.0;
+#        if ( NEUTRINO_SCHEME == LEAKAGE )
+         if ( ! SrcTerms.Leakage )
+            Aux_Error( ERROR_INFO, "SRC_LEAKAGE must be enabled in the postbounce phase !!\n" );
+#        endif
+      } // if ( ! CCSN_Is_PostBounce ) ... else ...
+   } // if ( CCSN_Prob == CCSN )
 
-   if ( CCSN_AngRes_Max > 0.0 ) {
-      CCSN_AngRes_Max *= Deg2Rad;
-      PRINT_RESET_PARA( CCSN_AngRes_Max, FORMAT_DOUBLE, "" );
+// (1-3-5) check angular resolution parameters
+   if ( CCSN_Ref_AngRes_Min > 0.0  &&
+        CCSN_Ref_AngRes_Max > 0.0  &&
+        CCSN_Ref_AngRes_Min < 2.0 * CCSN_Ref_AngRes_Max )
+      Aux_Error( ERROR_INFO, "CCSN_Ref_AngRes_Min (%14.7e) must be larger than 2.0 * CCSN_Ref_AngRes_Max (%14.7e) !!\n",
+                 CCSN_Ref_AngRes_Min, CCSN_Ref_AngRes_Max );
 
-      if ( !OPT__FLAG_REGION )
-         Aux_Error( ERROR_INFO, "%s is disabled for %s = %13.7e !!\n", "OPT__FLAG_REGION", "CCSN_AngRes_Max", CCSN_AngRes_Max );
-   }
-
-   if ( CCSN_AngRes_Min > 0.0 ) {
-      CCSN_AngRes_Min *= Deg2Rad;
-      PRINT_RESET_PARA( CCSN_AngRes_Min, FORMAT_DOUBLE, "" );
-   }
-
-   if ( CCSN_AngRes_Min > 0.0  &&  CCSN_AngRes_Max > 0.0  &&
-        CCSN_AngRes_Min < 2.0 * CCSN_AngRes_Max )
-      Aux_Error( ERROR_INFO, "CCSN_AngRes_Min (%13.7e) must be larger than 2.0 * CCSN_AngRes_Max (%13.7e) !!\n", CCSN_AngRes_Min, CCSN_AngRes_Max );
+   if ( CCSN_Dt_PB_YeMode_DtThres > 0.0  &&
+        CCSN_Dt_PB_YeMode  ==  1         &&
+        CCSN_Dt_PB_YeMode  ==  CCSN_Dt_PB_YeMode_Fallback )
+      Aux_Error( ERROR_INFO, "CCSN_Dt_PB_YeMode_Fallback (%d) is same as CCSN_Dt_PB_YeMode (%d) !!\n",
+                 CCSN_Dt_PB_YeMode_Fallback, CCSN_Dt_PB_YeMode );
 
 
 // (2) set the problem-specific derived parameters
+// convert runtime parameters to the code unit
+   const double Deg2Rad = M_PI / 180.0;
+
+   CCSN_Dt_CC_TimeStep_Code = CCSN_Dt_CC_TimeStep / UNIT_T;
+
+   CCSN_Ref_MaxLv_Rad_Code  = CCSN_Ref_MaxLv_Rad / UNIT_L;
+   CCSN_Ref_BaseRad_Code    = CCSN_Ref_BaseRad   / UNIT_L;
+   CCSN_Ref_Shock_Rsh_Code  = CCSN_Ref_Shock_Rsh / UNIT_L;
+   CCSN_Ref_Shock_Rad_Code  = CCSN_Ref_Shock_Rad / UNIT_L;
+
+   CCSN_Ref_AngRes_Max_Code      = CCSN_Ref_AngRes_Max      * Deg2Rad;
+   CCSN_Ref_AngRes_Min_Code      = CCSN_Ref_AngRes_Min      * Deg2Rad;
+   CCSN_Ref_Shock_AngResMax_Code = CCSN_Ref_Shock_AngResMax * Deg2Rad;
 
 
 // (3) reset other general-purpose parameters
@@ -349,12 +553,14 @@ void SetParameter()
    const long   End_Step_Default = __INT_MAX__;
    const double End_T_Default    = __FLT_MAX__;
 
-   if ( END_STEP < 0 ) {
+   if ( END_STEP < 0 )
+   {
       END_STEP = End_Step_Default;
       PRINT_RESET_PARA( END_STEP, FORMAT_LONG, "" );
    }
 
-   if ( END_T < 0.0 ) {
+   if ( END_T < 0.0 )
+   {
       END_T = End_T_Default;
       PRINT_RESET_PARA( END_T, FORMAT_REAL, "" );
    }
@@ -364,47 +570,82 @@ void SetParameter()
    if ( MPI_Rank == 0 )
    {
       Aux_Message( stdout, "=======================================================================================\n"  );
-      Aux_Message( stdout, "  test problem ID                                                    = %d\n",     TESTPROB_ID              );
-      Aux_Message( stdout, "  target CCSN problem                                                = %s\n",     CCSN_Name                );
-      Aux_Message( stdout, "  initial profile                                                    = %s\n",     CCSN_Prof_File           );
+      Aux_Message( stdout, "  test problem ID                                                    = % d\n",     TESTPROB_ID              );
+      Aux_Message( stdout, "  target CCSN problem                                                =  %s\n",     CCSN_Name                );
+      Aux_Message( stdout, "  initial profile                                                    =  %s\n",     CCSN_Prof_File           );
+      Aux_Message( stdout, "  mode for obtaining internal energy                                 = % d\n",     CCSN_Opt_InitEint        );
+      if ( CCSN_Prob == CCSN )
+      Aux_Message( stdout, "  core bounce has occurred                                           = % d\n",     CCSN_Is_PostBounce       );
+
+//    magnetic field configuration
 #     ifdef MHD
-      Aux_Message( stdout, "  magnetic field profile                                             = %d\n",     CCSN_Mag                 );
-      Aux_Message( stdout, "  magnetic field strength                                            = %13.7e\n", CCSN_Mag_B0              );
-      Aux_Message( stdout, "  dependence of magnetic field on density                            = %13.7e\n", CCSN_Mag_np              );
-      Aux_Message( stdout, "  characteristic radius of magnetic field                            = %13.7e\n", CCSN_Mag_R0              );
+      Aux_Message( stdout, "  magnetic field profile                                             = % d\n",     CCSN_Mag                 );
+      Aux_Message( stdout, "  magnetic field strength, in gauss                                  = % 14.7e\n", CCSN_Mag_B0              );
+      if ( CCSN_Mag == Liu2008 )
+      Aux_Message( stdout, "  dependence of magnetic field on density                            = % 14.7e\n", CCSN_Mag_np              );
+      if ( CCSN_Mag == Suwa2007  ||  CCSN_Mag == Varma2021 )
+      Aux_Message( stdout, "  characteristic radius of magnetic field, in cm                     = % 14.7e\n", CCSN_Mag_R0              );
 #     endif
-      Aux_Message( stdout, "  output GW signals                                                  = %d\n",     CCSN_GW_OUTPUT           );
-      Aux_Message( stdout, "  sampling interval of GW signals                                    = %13.7e\n", CCSN_GW_DT               );
-      Aux_Message( stdout, "  mode for obtaining internal energy                                 = %d\n",     CCSN_Eint_Mode           );
-      if ( CCSN_Prob != Migration_Test ) {
-      Aux_Message( stdout, "  scaling factor for lightbulb dt                                    = %13.7e\n", CCSN_LB_TimeFac          );
-      Aux_Message( stdout, "  has core bounce occurred                                           = %d\n",     CCSN_Is_PostBounce       );
-      Aux_Message( stdout, "  pressure threshold factor for detecting shock                      = %13.7e\n", CCSN_Shock_ThresFac_Pres );
-      Aux_Message( stdout, "  velocity threshold factor for detecting shock                      = %13.7e\n", CCSN_Shock_ThresFac_Vel  );
-      Aux_Message( stdout, "  weighting of each cell    for detecting shock                      = %d\n",     CCSN_Shock_Weight        ); }
-      if ( CCSN_Prob == Core_Collapse ) {
-      if ( CCSN_CC_MaxRefine_Flag1 ) {
-      Aux_Message( stdout, "  reduced maxmimum refinement lv 1                                   = %d\n",     CCSN_CC_MaxRefine_LV1    );
-      Aux_Message( stdout, "  central density threshold for CCSN_CC_MaxRefine_LV1                = %13.7e\n", CCSN_CC_MaxRefine_Dens1  ); }
-      if ( CCSN_CC_MaxRefine_Flag2 ) {
-      Aux_Message( stdout, "  reduced maxmimum refinement lv 2                                   = %d\n",     CCSN_CC_MaxRefine_LV2    );
-      Aux_Message( stdout, "  central density threshold for CCSN_CC_MaxRefine_LV2                = %13.7e\n", CCSN_CC_MaxRefine_Dens2  ); }
-      Aux_Message( stdout, "  central density factor for reducing dt                             = %13.7e\n", CCSN_CC_CentralDensFac   );
-      Aux_Message( stdout, "  reduced dt near bounce                                             = %13.7e\n", CCSN_CC_Red_DT           ); }
-      Aux_Message( stdout, "  mode for rotational profile                                        = %d\n",     CCSN_CC_Rot              );
-      if ( CCSN_CC_Rot == 1 ) {
-      Aux_Message( stdout, "  characteristic rotational radius R_0 (in cm)                       = %13.7e\n", CCSN_CC_Rot_R0           );
-      Aux_Message( stdout, "  central angular frequency Omega_0 (in rad/s)                       = %13.7e\n", CCSN_CC_Rot_Omega0       ); }
-      if ( CCSN_CC_Rot == 2 )
-      Aux_Message( stdout, "  multiplication factor for rotational profile                       = %13.7e\n", CCSN_CC_Rot_Fac          );
-      Aux_Message( stdout, "  radius within which to refine to the maximum allowed level (in cm) = %13.7e\n", CCSN_MaxRefine_Rad       );
-      Aux_Message( stdout, "  minimum angular resolution (in degrees)                            = %13.7e\n", CCSN_AngRes_Min/Deg2Rad  );
-      Aux_Message( stdout, "  maximum angular resolution (in degrees)                            = %13.7e\n", CCSN_AngRes_Max/Deg2Rad  );
+
+//    rotation profile
+      Aux_Message( stdout, "  mode for rotational profile                                        = % d\n",     CCSN_Rot                 );
+      if ( CCSN_Rot == 1 ) {
+      Aux_Message( stdout, "  characteristic rotational radius R_0, in cm                        = % 14.7e\n", CCSN_Rot_R0              );
+      Aux_Message( stdout, "  central angular frequency Omega_0, in rad/s                        = % 14.7e\n", CCSN_Rot_Omega0          ); }
+      if ( CCSN_Rot == 2 )
+      Aux_Message( stdout, "  multiplication factor for rotational profile                       = % 14.7e\n", CCSN_Rot_Fac             );
+
+//    grid refinement
+      if ( CCSN_Prob == CCSN  &&  !CCSN_Is_PostBounce )
+      {
+      if ( CCSN_Ref_CC_Flag1 ) {
+      Aux_Message( stdout, "  maximum refinement level limit 1 in the collapse phase             = % d\n",     CCSN_Ref_CC_MaxLv1       );
+      Aux_Message( stdout, "  density threshold for refinement level limit 1, in g/cm3           = % 14.7e\n", CCSN_Ref_CC_Dens1        ); }
+      if ( CCSN_Ref_CC_Flag2 ) {
+      Aux_Message( stdout, "  maximum refinement level limit 2 in the collapse phase             = % d\n",     CCSN_Ref_CC_MaxLv2       );
+      Aux_Message( stdout, "  density threshold for refinement level limit 2, in g/cm3           = % 14.7e\n", CCSN_Ref_CC_Dens2        ); }
+      }
+
+      Aux_Message( stdout, "  radius within which maximum refinement is enforced, in cm          = % 14.7e\n", CCSN_Ref_MaxLv_Rad       );
+      Aux_Message( stdout, "  maximum refinement level outside CCSN_Ref_MaxLv_Rad                = % d\n",     CCSN_Ref_MaxLv_Rad_OutLv );
+      Aux_Message( stdout, "  characteristic radius for maximum refinement level, in cm          = % 14.7e\n", CCSN_Ref_BaseRad         );
+      Aux_Message( stdout, "  minimum angular resolution, in degrees                             = % 14.7e\n", CCSN_Ref_AngRes_Min      );
+      Aux_Message( stdout, "  maximum angular resolution, in degrees                             = % 14.7e\n", CCSN_Ref_AngRes_Max      );
+      Aux_Message( stdout, "  maximum angular resolution for Rsh-based criterion, in degrees     = % 14.7e\n", CCSN_Ref_Shock_AngResMax );
+      Aux_Message( stdout, "  average shock radius threshold for Rsh-based criterion, in cm      = % 14.7e\n", CCSN_Ref_Shock_Rsh       );
+      Aux_Message( stdout, "  minimum radius for applying the Rsh-based criterion, in cm         = % 14.7e\n", CCSN_Ref_Shock_Rad       );
+
+//    time-step
+      if ( CCSN_Prob == CCSN )
+      {
+      if ( !CCSN_Is_PostBounce ) {
+      Aux_Message( stdout, "  density threshold for reducing dt in the collapse phase, in g/cm3  = % 14.7e\n", CCSN_Dt_CC_Thres_Dens      );
+      Aux_Message( stdout, "  reduced dt when central density exceeds the threshold near bounce  = % 14.7e\n", CCSN_Dt_CC_TimeStep        ); }
+      Aux_Message( stdout, "  scaling factor for time-step constrained by the neutrino scheme    = % 14.7e\n", CCSN_Dt_PB_Fac             );
+      Aux_Message( stdout, "  Ye-based time-step criterion for the neutrino scheme               = % d\n",     CCSN_Dt_PB_YeMode          );
+      Aux_Message( stdout, "  fallback Ye-based time-step criterion for the neutrino scheme      = % d\n",     CCSN_Dt_PB_YeMode_Fallback );
+      Aux_Message( stdout, "  time-step threshold for the fallback Ye-based criterion            = % 14.7e\n", CCSN_Dt_PB_YeMode_DtThres  );
+      }
+
+//    data dump
+      Aux_Message( stdout, "  output GW signals                                                  = % d\n",     CCSN_Output_GW           );
+      Aux_Message( stdout, "  output interval of GW signals                                      = % 14.7e\n", CCSN_Output_GW_Dt        );
+      if ( CCSN_Prob == CCSN )
+      Aux_Message( stdout, "  output interval during the postbounce phase                        = % 14.7e\n", CCSN_Output_PB_Dt        );
+
+//    miscellaneous
+      Aux_Message( stdout, "  pressure threshold factor for detecting shock                      = % 14.7e\n", CCSN_Shock_ThresFac_Pres );
+      Aux_Message( stdout, "  velocity threshold factor for detecting shock                      = % 14.7e\n", CCSN_Shock_ThresFac_Vel  );
+      Aux_Message( stdout, "  weighting of each cell    for detecting shock                      = % d\n",     CCSN_Shock_Weight        );
       Aux_Message( stdout, "=======================================================================================\n"  );
    }
 
 
    if ( MPI_Rank == 0 )    Aux_Message( stdout, "   Setting runtime parameters ... done\n" );
+
+
+// (5) Dump the bounce time if bounce has occurred
+   Record_CCSN_BounceTime();
 
 } // FUNCTION : SetParameter
 
@@ -417,9 +658,16 @@ void SetParameter()
 // Note        :  1. This function may also be used to estimate the numerical errors when OPT__OUTPUT_USER is enabled
 //                   --> In this case, it should provide the analytical solution at the given "Time"
 //                2. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
+//                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
 //                   --> Please ensure that everything here is thread-safe
 //                3. Even when DUAL_ENERGY is adopted for HYDRO, one does NOT need to set the dual-energy variable here
 //                   --> It will be calculated automatically
+//                4. For MHD, do NOT add magnetic energy (i.e., 0.5*B^2) to fluid[ENGY] here
+//                   --> It will be added automatically later
+//                5. Be aware that EoS routines generally require passive scalars
+//                   --> For example, the passive-scalar array Passive[] must be properly filled when calling
+//                       EoS_DensPres2Eint_CPUPtr( Dens, Pres, Passive, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table )
+//                       for more general EoS models such as EOS_COSMIC_RAY
 //
 // Parameter   :  fluid    : Fluid field to be initialized
 //                x/y/z    : Physical coordinates
@@ -451,83 +699,81 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
    Pres = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r );
 
    if ( Dens == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for density at radius %13.7e !!\n", r );
+      Aux_Error( ERROR_INFO, "interpolation failed for density at radius %14.7e !!\n", r );
    if ( Velr == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for radial velocity at radius %13.7e !!\n", r );
+      Aux_Error( ERROR_INFO, "interpolation failed for radial velocity at radius %14.7e !!\n", r );
    if ( Pres == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for pressure at radius %13.7e !!\n", r );
+      Aux_Error( ERROR_INFO, "interpolation failed for pressure at radius %14.7e !!\n", r );
 
-   if ( CCSN_Prob == Post_Bounce )
+   if ( CCSN_Prob == CCSN )
    {
-      Ye   = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, CCSN_Prof+CCSN_ColIdx_Ye  *CCSN_Prof_NBin, r );
-      Temp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, CCSN_Prof+CCSN_ColIdx_Temp*CCSN_Prof_NBin, r );  // in Kelvin
+      const double *Table_Ye   = CCSN_Prof + CCSN_ColIdx_Ye  *CCSN_Prof_NBin;
+      const double *Table_Temp = CCSN_Prof + CCSN_ColIdx_Temp*CCSN_Prof_NBin;
+
+      Ye   = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Ye,   r );
+      Temp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Temp, r );  // in Kelvin
 
       if ( Ye   == NULL_REAL )
-         Aux_Error( ERROR_INFO, "interpolation failed for Ye at radius %13.7e !!\n", r );
+         Aux_Error( ERROR_INFO, "interpolation failed for Ye at radius %14.7e !!\n", r );
       if ( Temp == NULL_REAL )
-         Aux_Error( ERROR_INFO, "interpolation failed for temperature at radius %13.7e !!\n", r );
+         Aux_Error( ERROR_INFO, "interpolation failed for temperature at radius %14.7e !!\n", r );
    }
-   else if ( CCSN_Prob == Core_Collapse )
+
+   Momx = Dens * Velr * x0 / r;
+   Momy = Dens * Velr * y0 / r;
+   Momz = Dens * Velr * z0 / r;
+
+// add angular momentum, if any
+   if ( CCSN_Rot )
    {
-      Ye   = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, CCSN_Prof+CCSN_ColIdx_Ye  *CCSN_Prof_NBin, r );
-      Temp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, CCSN_Prof+CCSN_ColIdx_Temp*CCSN_Prof_NBin, r );  // in Kelvin
-
-      if ( Ye   == NULL_REAL )
-         Aux_Error( ERROR_INFO, "interpolation failed for Ye at radius %13.7e !!\n", r );
-      if ( Temp == NULL_REAL )
-         Aux_Error( ERROR_INFO, "interpolation failed for temperature at radius %13.7e !!\n", r );
-   }
-
-
-   Momx = Dens*Velr*x0/r;
-   Momy = Dens*Velr*y0/r;
-   Momz = Dens*Velr*z0/r;
-
-// add angular momentum in a core collapse test, if any
-   if ( CCSN_CC_Rot  &&  CCSN_Prob == Core_Collapse ) {
       const double r_xy    = sqrt( SQR(x0) + SQR(y0) );
-      const double Cos_phi = x0/r_xy;
-      const double Sin_phi = y0/r_xy;
+      const double Cos_phi = x0 / r_xy;
+      const double Sin_phi = y0 / r_xy;
             double Omega_r, Vel_phi;
 
 //    rotational profile from the formula ( Omega(r)=Omega_0*[R_0^2/(r^2+R_0^2)], r: spherical radius )
-      if ( CCSN_CC_Rot == 1 )
+      if ( CCSN_Rot == 1 )
       {
-         const double R_0     = CCSN_CC_Rot_R0 / UNIT_L;
-         const double Omega_0 = CCSN_CC_Rot_Omega0 * UNIT_T;
+         const double R_0     = CCSN_Rot_R0 / UNIT_L;
+         const double Omega_0 = CCSN_Rot_Omega0 * UNIT_T;
                       Omega_r = Omega_0 * SQR(R_0) / ( SQR(r) + SQR(R_0) );
       }
 
 //    rotational profile from the table
-      else if ( CCSN_CC_Rot == 2 )
+      else if ( CCSN_Rot == 2 )
       {
          Omega_r  = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, CCSN_Prof+CCSN_ColIdx_Omega*CCSN_Prof_NBin, r );
          Omega_r *= UNIT_T;
 
 //       check whether we are going to artificially increase or decrease the rotation
-         if ( CCSN_CC_Rot_Fac > 0.0 )
-            Omega_r *= CCSN_CC_Rot_Fac;
+         if ( CCSN_Rot_Fac > 0.0 )
+            Omega_r *= CCSN_Rot_Fac;
       }
 
       Vel_phi  = r_xy * Omega_r;
       Momx    -= Dens * Vel_phi * Sin_phi;
       Momy    += Dens * Vel_phi * Cos_phi;
-   }
+   } // if ( CCSN_Rot )
 
 // calculate the internal energy
 #  if ( EOS == EOS_NUCLEAR )
    real *Passive = new real [NCOMP_PASSIVE];
 
-   Passive[ YE      - NCOMP_FLUID ] = Ye*Dens;
-   Passive[ DEDT_NU - NCOMP_FLUID ] = TINY_NUMBER;
+   Passive[ YE       - NCOMP_FLUID ] = Ye*Dens;
+#  ifdef DEDT_NU
+   Passive[ DEDT_NU  - NCOMP_FLUID ] = 0.0;
+#  endif
+#  ifdef DYEDT_NU
+   Passive[ DYEDT_NU - NCOMP_FLUID ] = 0.0;
+#  endif
 #  ifdef TEMP_IG
-   Passive[ TEMP_IG - NCOMP_FLUID ] = Temp;
+   Passive[ TEMP_IG  - NCOMP_FLUID ] = Temp;
 #  endif
 #  else
    real *Passive = NULL;
-#  endif
+#  endif // #if ( EOS == EOS_NUCLEAR ) ... else ...
 
-   if ( CCSN_Eint_Mode == 1 )   // Temperature Mode
+   if ( CCSN_Opt_InitEint == 1 )  // Temperature Mode
    {
 #     if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
       const int  NTarget = 1;
@@ -553,7 +799,7 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
       Eint = TmpOut[0];
    }
 
-   else                         // Pressure Mode
+   else  // Pressure Mode
    {
       Eint = EoS_DensPres2Eint_CPUPtr( Dens, Pres, Passive, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
    }
@@ -585,15 +831,15 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
 // Note        :  1. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
 //                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
 //                   --> Please ensure that everything here is thread-safe
-//                2. Generate the poloidal B field from a variant form of the vector potential in
-//                   Liu+ 2008, Phys. Rev. D78, 024012:
-//                       A_phi = B0 * varpi^2 * (1 - rho / rho_max)^np * (P / P_max)
-//                       A_r = A_theta = 0
+//                2. Generate the poloidal B field from the vector potential in Liu+ 2008, Phys. Rev. D78, 024012:
+//                      A_r     = 0.0
+//                      A_phi   = B0 * varpi^2 * (1 - rho / rho_max)^np * (P / P_max)
+//                      A_theta = 0.0
 //                   where
-//                       varpi^2 =  x^2 + y^2
-//                       A_x      = -(y / varpi^2) * A_phi
-//                       A_y      =  (x / varpi^2) * A_phi
-//                       A_z      =  0
+//                      varpi^2 =  x^2 + y^2
+//                      A_x     = -(y / varpi^2) * A_phi
+//                      A_y     =  (x / varpi^2) * A_phi
+//                      A_z     =  0.0
 //
 // Parameter   :  magnetic : Array to store the output magnetic field
 //                x/y/z    : Target physical coordinates
@@ -638,28 +884,20 @@ void SetBFieldIC_Liu2008( real magnetic[], const double x, const double y, const
    dens_yp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Dens, r_yp );
    dens_zp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Dens, r_zp );
 
-   if ( dens    == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for dens    at radius %13.7e !!\n", r    );
-   if ( dens_xp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for dens_xp at radius %13.7e !!\n", r_xp );
-   if ( dens_yp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for dens_yp at radius %13.7e !!\n", r_yp );
-   if ( dens_zp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for dens_zp at radius %13.7e !!\n", r_zp );
+   if ( dens    == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for dens    at radius %14.7e !!\n", r    );
+   if ( dens_xp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for dens_xp at radius %14.7e !!\n", r_xp );
+   if ( dens_yp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for dens_yp at radius %14.7e !!\n", r_yp );
+   if ( dens_zp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for dens_zp at radius %14.7e !!\n", r_zp );
 
    pres    = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r    );
    pres_xp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r_xp );
    pres_yp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r_yp );
    pres_zp = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r_zp );
 
-   if ( pres    == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for pres    at radius %13.7e !!\n", r    );
-   if ( pres_xp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for pres_xp at radius %13.7e !!\n", r_xp );
-   if ( pres_yp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for pres_yp at radius %13.7e !!\n", r_yp );
-   if ( pres_zp == NULL_REAL )
-      Aux_Error( ERROR_INFO, "interpolation failed for pres_zp at radius %13.7e !!\n", r_zp );
+   if ( pres    == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for pres    at radius %14.7e !!\n", r    );
+   if ( pres_xp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for pres_xp at radius %14.7e !!\n", r_xp );
+   if ( pres_yp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for pres_yp at radius %14.7e !!\n", r_yp );
+   if ( pres_zp == NULL_REAL )   Aux_Error( ERROR_INFO, "interpolation failed for pres_zp at radius %14.7e !!\n", r_zp );
 
 
    double dAy_dx = (  ( x0 + delta )*POW( 1.0 - dens_xp/dens_c, CCSN_Mag_np )*( pres_xp / pres_c )   \
@@ -689,10 +927,10 @@ void SetBFieldIC_Liu2008( real magnetic[], const double x, const double y, const
 // Note        :  1. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
 //                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
 //                   --> Please ensure that everything here is thread-safe
-//                2. Generate the poloidal B field from the vector potential in
-//                   Suwa+ 2007, PASJ, 59, 771:
-//                       A_phi = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
-//                       A_r = A_theta = 0
+//                2. Generate the poloidal B field from the vector potential in Suwa+ 2007, PASJ, 59, 771:
+//                      A_r     = 0.0
+//                      A_phi   = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
+//                      A_theta = 0.0
 //
 // Parameter   :  magnetic : Array to store the output magnetic field
 //                x/y/z    : Target physical coordinates
@@ -724,6 +962,184 @@ void SetBFieldIC_Suwa2007( real magnetic[], const double x, const double y, cons
                   - 1.5 * B0 * SQR( frac ) * ( r * x0 * x0 + r * y0 * y0 ) / R0_cub;
 
 } // FUNCTION : SetBFieldIC_Suwa2007
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  SetBFieldIC_VecPot_Liu2008
+// Description :  Set the problem-specific initial condition of magnetic vector potential
+//
+// Note        :  1. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
+//                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
+//                   --> Please ensure that everything here is thread-safe
+//                2. Generate the poloidal B field from the vector potential in Liu+ 2008, Phys. Rev. D78, 024012:
+//                      A_r     = 0.0
+//                      A_phi   = B0 * varpi^2 * (1 - rho / rho_max)^np * (P / P_max)
+//                      A_theta = 0.0
+//                   where
+//                      varpi^2 =  x^2 + y^2
+//                      A_x     = -(y / varpi^2) * A_phi
+//                      A_y     =  (x / varpi^2) * A_phi
+//                      A_z     =  0.0
+//
+// Parameter   :  x/y/z     : Target physical coordinates
+//                Time      : Target physical time
+//                lv        : Target refinement level
+//                Component : Component of the output magnetic vector potential
+//                            --> Supported components: 'x', 'y', 'z'
+//                AuxArray  : Auxiliary array
+//                            --> Useless since it is currently fixed to NULL
+//
+// Return      :  "XYZ" component of the magnetic vector potential at (x, y, z, Time)
+//-------------------------------------------------------------------------------------------------------
+double SetBFieldIC_VecPot_Liu2008( const double x, const double y, const double z, const double Time,
+                                   const int lv, const char Component, double AuxArray[] )
+{
+
+   const double BoxCenter[3] = { amr->BoxCenter[0], amr->BoxCenter[1], amr->BoxCenter[2] };
+
+   const double *Table_R    = CCSN_Prof + CCSN_ColIdx_R   *CCSN_Prof_NBin;
+   const double *Table_Dens = CCSN_Prof + CCSN_ColIdx_Dens*CCSN_Prof_NBin;
+   const double *Table_Pres = CCSN_Prof + CCSN_ColIdx_Pres*CCSN_Prof_NBin;
+
+   const double x0 = x - BoxCenter[0];
+   const double y0 = y - BoxCenter[1];
+   const double z0 = z - BoxCenter[2];
+   const double r  = sqrt(  SQR( x0 ) + SQR( y0 ) + SQR( z0 )  );
+
+// approximate the central density and pressure by the data at the first row
+   const double Dens_cen = Table_Dens[0];
+   const double Pres_cen = Table_Pres[0];
+   const double Dens     = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Dens, r );
+   const double Pres     = Mis_InterpolateFromTable( CCSN_Prof_NBin, Table_R, Table_Pres, r );
+   const double B0       = CCSN_Mag_B0 / UNIT_B;
+   const double Fac_Dens = pow( 1.0 - Dens / Dens_cen, CCSN_Mag_np );
+   const double Fac_Pres = Pres / Pres_cen;
+
+   double mag_vecpot;
+
+
+   switch ( Component )
+   {
+      case 'x' :   mag_vecpot = -y0 * B0 * Fac_Dens * Fac_Pres;   break;
+      case 'y' :   mag_vecpot =  x0 * B0 * Fac_Dens * Fac_Pres;   break;
+      case 'z' :   mag_vecpot =  0.0;                             break;
+      default  :   Aux_Error( ERROR_INFO, "unsupported Component (%d) !!\n", Component );
+   }
+
+
+   return mag_vecpot;
+
+} // FUNCTION : SetBFieldIC_VecPot_Liu2008
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  SetBFieldIC_VecPot_Suwa2007
+// Description :  Set the problem-specific initial condition of magnetic vector potential
+//
+// Note        :  1. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
+//                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
+//                   --> Please ensure that everything here is thread-safe
+//                2. Generate the poloidal B field from the vector potential in Suwa+ 2007, PASJ, 59, 771:
+//                      A_r     = 0.0
+//                      A_phi   = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
+//                      A_theta = 0.0
+//
+// Parameter   :  x/y/z     : Target physical coordinates
+//                Time      : Target physical time
+//                lv        : Target refinement level
+//                Component : Component of the output magnetic vector potential
+//                            --> Supported components: 'x', 'y', 'z'
+//                AuxArray  : Auxiliary array
+//                            --> Useless since it is currently fixed to NULL
+//
+// Return      :  "XYZ" component of the magnetic vector potential at (x, y, z, Time)
+//-------------------------------------------------------------------------------------------------------
+double SetBFieldIC_VecPot_Suwa2007( const double x, const double y, const double z, const double Time,
+                                    const int lv, const char Component, double AuxArray[] )
+{
+
+   const double BoxCenter[3] = { amr->BoxCenter[0], amr->BoxCenter[1], amr->BoxCenter[2] };
+
+   const double x0 = x - BoxCenter[0];
+   const double y0 = y - BoxCenter[1];
+   const double z0 = z - BoxCenter[2];
+   const double r  = sqrt(  SQR( x0 ) + SQR( y0 ) + SQR( z0 )  );
+
+   const double B0 = CCSN_Mag_B0 / UNIT_B;
+   const double R0 = CCSN_Mag_R0 / UNIT_L;
+
+   double mag_vecpot;
+
+
+   switch ( Component )
+   {
+      case 'x' :   mag_vecpot = -0.5 * y0 * B0 / (  1.0 + CUBE( r / R0 )  );   break;
+      case 'y' :   mag_vecpot =  0.5 * x0 * B0 / (  1.0 + CUBE( r / R0 )  );   break;
+      case 'z' :   mag_vecpot =  0.0;                                          break;
+      default  :   Aux_Error( ERROR_INFO, "unsupported Axis (%d) !!\n", Component );
+   }
+
+
+   return mag_vecpot;
+
+} // FUNCTION : SetBFieldIC_VecPot_Suwa2007
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  SetBFieldIC_VecPot_Varma2021
+// Description :  Set the problem-specific initial condition of magnetic vector potential
+//
+// Note        :  1. This function will be invoked by multiple OpenMP threads when OPENMP is enabled
+//                   (unless OPT__INIT_GRID_WITH_OMP is disabled)
+//                   --> Please ensure that everything here is thread-safe
+//                2. Generate the B field from the vector potential in Varma+ 2021, MNRAS, 508, 6033:
+//                       A_r   = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * cos(theta)
+//                       A_phi = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
+//                       A_theta = 0
+//
+// Parameter   :  x/y/z     : Target physical coordinates
+//                Time      : Target physical time
+//                lv        : Target refinement level
+//                Component : Component of the output magnetic vector potential
+//                            --> Supported components: 'x', 'y', 'z'
+//                AuxArray  : Auxiliary array
+//                            --> Useless since it is currently fixed to NULL
+//
+// Return      :  "XYZ" component of the magnetic vector potential at (x, y, z, Time)
+//-------------------------------------------------------------------------------------------------------
+double SetBFieldIC_VecPot_Varma2021( const double x, const double y, const double z, const double Time,
+                                     const int lv, const char Component, double AuxArray[] )
+{
+
+   const double BoxCenter[3] = { amr->BoxCenter[0], amr->BoxCenter[1], amr->BoxCenter[2] };
+
+   const double x0 = x - BoxCenter[0];
+   const double y0 = y - BoxCenter[1];
+   const double z0 = z - BoxCenter[2];
+   const double r  = sqrt(  SQR( x0 ) + SQR( y0 ) + SQR( z0 )  );
+
+   const double B0  = CCSN_Mag_B0 / UNIT_B;
+   const double R0  = CCSN_Mag_R0 / UNIT_L;
+   const double fac = 0.5 * B0 / (  1.0 + CUBE( r / R0 )  );
+
+   double mag_vecpot;
+
+
+   switch ( Component )
+   {
+      case 'x' :   mag_vecpot = fac * ( x0 * z0 / r - y0 );   break;
+      case 'y' :   mag_vecpot = fac * ( y0 * z0 / r + x0 );   break;
+      case 'z' :   mag_vecpot = fac * ( z0 * z0 / r      );   break;
+      default  :   Aux_Error( ERROR_INFO, "unsupported Axis (%d) !!\n", Component );
+   }
+
+
+   return mag_vecpot;
+
+} // FUNCTION : SetBFieldIC_VecPot_Varma2021
 #endif // #ifdef MHD
 
 
@@ -743,7 +1159,7 @@ void SetBFieldIC_Suwa2007( real magnetic[], const double x, const double y, cons
 //                   --> It will be set automatically in "Flu_ResetByUser_API()" and "Model_Init_ByFunction_AssignData()"
 //                5. Enabled by the runtime option "OPT__RESET_FLUID"
 //
-// Parameter   :  fluid    : Fluid array storing both the input (origial) and reset values
+// Parameter   :  fluid    : Fluid array storing both the input (original) and reset values
 //                           --> Including both active and passive variables
 //                Emag     : Magnetic energy (MHD only)
 //                x/y/z    : Target physical coordinates
@@ -779,8 +1195,8 @@ int Flu_ResetByUser_CCSN( real fluid[], const double Emag, const double x, const
 void Load_IC_Prof_CCSN()
 {
 
-   const bool RowMajor_No  = false;           // load data into the column major
-   const bool AllocMem_Yes = true;            // allocate memory for CCSN_Prof
+   const bool RowMajor_No  = false;   // load data into the column major
+   const bool AllocMem_Yes = true;    // allocate memory for CCSN_Prof
 
    CCSN_Prof_NBin = Aux_LoadTable( CCSN_Prof, CCSN_Prof_File, CCSN_NCol, CCSN_TargetCols, RowMajor_No, AllocMem_Yes );
 
@@ -809,18 +1225,76 @@ void Load_IC_Prof_CCSN()
 void Record_CCSN()
 {
 
-// (1) shock detection
-   if ( CCSN_Prob != Migration_Test  &&  CCSN_Is_PostBounce )
-      Detect_Shock();
+   if ( CCSN_Prob == CCSN )
+   {
+//    (1) check whether the core bounce occurs
+      if ( ! CCSN_Is_PostBounce )
+      {
+         Detect_CoreBounce();
+
+         if ( CCSN_Is_PostBounce )
+         {
+            CCSN_BounceTime = Time[0];
+
+//          (1-1) record the bounce time
+            if ( MPI_Rank == 0 )   Aux_Message( stdout, "Bounce time = %14.7e seconds !!\n", CCSN_BounceTime * UNIT_T );
+
+            Record_CCSN_BounceTime();
+
+//          (1-2) disable the deleptonization scheme, and enable the neutrino scheme
+            SrcTerms.Deleptonization = false;
+
+#           ifdef NEUTRINO_SCHEME
+#              if   ( NEUTRINO_SCHEME == LIGHTBULB )
+                  SrcTerms.Lightbulb = true;
+                  if ( MPI_Rank == 0 )   Aux_Message( stdout, "Enable the lightbulb scheme !!\n" );
+#              elif ( NEUTRINO_SCHEME == LEAKAGE )
+                  SrcTerms.Leakage   = true;
+                  if ( MPI_Rank == 0 )   Aux_Message( stdout, "Enable the leakage scheme !!\n" );
+#              else
+                  if ( MPI_Rank == 0 )   Aux_Message( stdout, "No NEUTRINO_SCHEME specified !!\n" );
+#              endif
+#           endif
+
+            Src_Init();
+
+//          initialize the dEdt_Nu and dYedt_Nu fields
+            for (int lv=0; lv<NLEVEL; lv++)
+            {
+               Src_AdvanceDt( lv, Time[lv], Time[lv], 0.0, amr->FluSg[lv], amr->MagSg[lv], false, false );
+
+               Buf_GetBufferData( lv, amr->FluSg[lv], amr->MagSg[lv], NULL_INT, DATA_GENERAL, _TOTAL, _MAG, Flu_ParaBuf, USELB_YES );
+            }
+
+//          (1-3) update OUTPUT_DT according to CCSN_Output_PB_Dt
+            if ( CCSN_Output_PB_Dt > 0.0 )
+            {
+               OUTPUT_DT = CCSN_Output_PB_Dt;
+               PRINT_RESET_PARA( OUTPUT_DT, FORMAT_REAL, "" );
+
+//             update the next dump time in case the current step has already been dumped
+               if ( OPT__OUTPUT_MODE == OUTPUT_CONST_DT )
+                  DumpTime = round( Time[0]/OUTPUT_DT + 1.0 )*OUTPUT_DT;
+            }
+
+//          (1-4) forced output data at core bounce
+            Output_DumpData( 2 );
+         }
+      } // if ( !CCSN_Is_PostBounce )
 
 
-// (2) record quantities at the center
-   Record_CCSN_CentralQuant();
+//    (2) compute shock radius
+      if ( CCSN_Is_PostBounce )   Compute_ShockRadius();
+   } // if ( CCSN_Prob == CCSN )
 
 
-// (3) GW signal
+// (3) record various properties
+   Record_CCSN_Properties();
+
+
+// (4) record GW signals
 #  ifdef GRAVITY
-   if ( CCSN_GW_OUTPUT )
+   if ( CCSN_Output_GW )
    {
       static real DumpTime_CCSN = NULL_REAL;
 
@@ -832,47 +1306,24 @@ void Record_CCSN()
 
          else
          {
-            DumpTime_CCSN = (  int( Time[0] / CCSN_GW_DT ) + 1.0  ) * CCSN_GW_DT;
+            DumpTime_CCSN = (  int( Time[0] / CCSN_Output_GW_Dt ) + 1.0  ) * CCSN_Output_GW_Dt;
 
 //          be careful about round-off errors
-            if (   (  DumpTime_CCSN <= Time[0]  )                                         ||
-                   (  Time[0] != 0.0 && fabs( (Time[0]-CCSN_GW_DT)/Time[0] ) < 1.0e-8  )  ||
-                   (  Time[0] == 0.0 && fabs(  Time[0]-CCSN_GW_DT          ) < 1.0e-12 )      )
-               DumpTime_CCSN += CCSN_GW_DT;
+            if (   (  DumpTime_CCSN <= Time[0]  )                                                ||
+                   (  Time[0] != 0.0 && fabs( (Time[0]-CCSN_Output_GW_Dt)/Time[0] ) < 1.0e-8  )  ||
+                   (  Time[0] == 0.0 && fabs(  Time[0]-CCSN_Output_GW_Dt          ) < 1.0e-12 )      )
+               DumpTime_CCSN += CCSN_Output_GW_Dt;
          }
       }
 
-//    output data if the elasped time > CCSN_GW_DT
+//    output data if the elapsed time > CCSN_Output_GW_Dt
       if ( Time[0] > DumpTime_CCSN )
       {
          Record_CCSN_GWSignal();
-         DumpTime_CCSN += CCSN_GW_DT;
+         DumpTime_CCSN += CCSN_Output_GW_Dt;
       }
-   } // if ( CCSN_GW_OUTPUT )
+   } // if ( CCSN_Output_GW )
 #  endif
-
-
-// (4) check whether the core bounce occurs
-   if ( !CCSN_Is_PostBounce )
-   {
-      Detect_CoreBounce();
-
-      if ( CCSN_Is_PostBounce )
-      {
-//       dump the bounce time in standard output
-         if ( MPI_Rank == 0 )   Aux_Message( stdout, "Bounce time = %13.7e seconds !!\n", Time[0] * UNIT_T );
-
-//       disable the deleptonization scheme, and enable the lightbulb scheme
-         SrcTerms.Deleptonization = false;
-         SrcTerms.Lightbulb       = true;
-
-         Src_Init();
-
-//       forced output data at core bounce
-         Output_DumpData( 2 );
-
-      }
-   } // if ( !CCSN_Is_PostBounce )
 
 } // FUNCTION : Record_CCSN()
 
@@ -881,21 +1332,40 @@ void Record_CCSN()
 //-------------------------------------------------------------------------------------------------------
 // Function    :  Mis_GetTimeStep_CCSN
 // Description :  Interface for invoking several functions for estimating the evolution time-step
+//                for CCSN simulations
 //-------------------------------------------------------------------------------------------------------
 double Mis_GetTimeStep_CCSN( const int lv, const double dTime_dt )
 {
 
    double dt_CCSN = HUGE_NUMBER;
 
-   if ( SrcTerms.Lightbulb )
+// collapse phase
+   if ( ! CCSN_Is_PostBounce )
    {
-      const double dt_LB = Mis_GetTimeStep_Lightbulb( lv, dTime_dt );
-
-      dt_CCSN = fmin( dt_CCSN, dt_LB );
+      if ( SrcTerms.Deleptonization )
+         dt_CCSN = fmin(  dt_CCSN, Mis_GetTimeStep_CoreCollapse( lv, dTime_dt )  );
    }
 
-   if ( !CCSN_Is_PostBounce  &&  SrcTerms.Deleptonization )
-      dt_CCSN = fmin(  dt_CCSN, Mis_GetTimeStep_CoreCollapse( lv, dTime_dt )  );
+// postbounce phase
+   else
+   {
+#     if ( NEUTRINO_SCHEME == LIGHTBULB  ||  NEUTRINO_SCHEME == LEAKAGE )
+      if ( SrcTerms.Lightbulb  ||  SrcTerms.Leakage )
+      {
+         double dt_Neutrino = Mis_GetTimeStep_PostBounce( lv, dTime_dt );
+
+         if ( dt_Neutrino < CCSN_Dt_PB_YeMode_DtThres  &&
+              CCSN_Dt_PB_YeMode != CCSN_Dt_PB_YeMode_Fallback )
+         {
+            CCSN_Dt_PB_YeMode = CCSN_Dt_PB_YeMode_Fallback;
+            PRINT_RESET_PARA( CCSN_Dt_PB_YeMode, FORMAT_INT, "" );
+         }
+
+         dt_CCSN = fmin( dt_CCSN, dt_Neutrino );
+
+      }
+#     endif
+   }
 
 
    return dt_CCSN;
@@ -913,12 +1383,12 @@ double Mis_GetTimeStep_CCSN( const int lv, const double dTime_dt )
 //                       this function will become useless
 //                2. Enabled by the runtime option "OPT__FLAG_USER"
 //
-// Parameter   :  i,j,k       : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
-//                lv          : Refinement level of the target patch
-//                PID         : ID of the target patch
-//                Threshold   : User-provided threshold for the flag operation, which is loaded from the
-//                              file "Input__Flag_User"
-//                              In order of radius_min, radius_max, threshold_dens
+// Parameter   :  i,j,k     : Indices of the target element in the patch ptr[ amr->FluSg[lv] ][lv][PID]
+//                lv        : Refinement level of the target patch
+//                PID       : ID of the target patch
+//                Threshold : User-provided threshold for the flag operation, which is loaded from the
+//                            file "Input__Flag_User"
+//                            In order of radius_min, radius_max, threshold_dens
 //
 // Return      :  "true"  if the flag criteria are satisfied
 //                "false" if the flag criteria are not satisfied
@@ -928,16 +1398,20 @@ bool Flag_CCSN( const int i, const int j, const int k, const int lv, const int P
 
    bool Flag = false;
 
-   if (  ( CCSN_Prob == Core_Collapse )  &&  !CCSN_Is_PostBounce  )
+   if ( !CCSN_Is_PostBounce  )
    {
       Flag |= Flag_CoreCollapse( i, j, k, lv, PID, Threshold );
       if ( Flag )    return Flag;
    }
 
-   if (  ( CCSN_Prob == Post_Bounce )  ||  SrcTerms.Lightbulb  )
+   else
    {
-      Flag |= Flag_Lightbulb( i, j, k, lv, PID, Threshold );
-      if ( Flag )    return Flag;
+      if ( SrcTerms.Lightbulb  ||  SrcTerms.Leakage )
+      {
+         Flag |= Flag_PostBounce( i, j, k, lv, PID, Threshold );
+         if ( Flag )    return Flag;
+      }
+
    }
 
 
@@ -958,7 +1432,7 @@ bool Flag_CCSN( const int i, const int j, const int k, const int lv, const int P
 void End_CCSN()
 {
 
-   delete [] CCSN_Prof;         CCSN_Prof       = NULL;
+   delete [] CCSN_Prof;   CCSN_Prof = NULL;
 
 } // FUNCTION : End_CCSN
 #endif // #if ( MODEL == HYDRO )
@@ -994,11 +1468,9 @@ void Init_TestProb_Hydro_CCSN()
 
 // set the function pointers of various problem-specific routines
    Init_Function_User_Ptr    = SetGridIC;
-   Flag_User_Ptr             = Flag_CCSN;
    Flag_Region_Ptr           = Flag_Region_CCSN;
    Aux_Record_User_Ptr       = Record_CCSN;
    End_User_Ptr              = End_CCSN;
-   Mis_GetTimeStep_User_Ptr  = Mis_GetTimeStep_CCSN;
 
 #  if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
    Flu_ResetByUser_Func_Ptr  = Flu_ResetByUser_CCSN;
@@ -1006,18 +1478,100 @@ void Init_TestProb_Hydro_CCSN()
 
 #  ifdef SUPPORT_HDF5
    Output_HDF5_InputTest_Ptr = LoadInputTestProb;
+   Output_HDF5_UserPara_Ptr  = Output_HDF5_UserPara_CCSN;
 #  endif
 
 #  ifdef MHD
-   switch ( CCSN_Mag )
+   if ( OPT__INIT_BFIELD_BYVECPOT == INIT_MAG_BYVECPOT_FUNC )
    {
-      case Liu2008  : Init_Function_BField_User_Ptr = SetBFieldIC_Liu2008;    break;
-      case Suwa2007 : Init_Function_BField_User_Ptr = SetBFieldIC_Suwa2007;   break;
+      switch ( CCSN_Mag )
+      {
+         case Liu2008   : Init_BField_ByVecPot_User_Ptr = SetBFieldIC_VecPot_Liu2008;     break;
+         case Suwa2007  : Init_BField_ByVecPot_User_Ptr = SetBFieldIC_VecPot_Suwa2007;    break;
+         case Varma2021 : Init_BField_ByVecPot_User_Ptr = SetBFieldIC_VecPot_Varma2021;   break;
+         default        : Aux_Error( ERROR_INFO, "unsupported CCSN_Mag (%d) !!\n", CCSN_Mag );
+      }
+   }
+
+   else
+   {
+      switch ( CCSN_Mag )
+      {
+         case Liu2008   : Init_Function_BField_User_Ptr = SetBFieldIC_Liu2008;                                    break;
+         case Suwa2007  : Init_Function_BField_User_Ptr = SetBFieldIC_Suwa2007;                                   break;
+         case Varma2021 : Aux_Error( ERROR_INFO, "unsupported. use OPT__INIT_BFIELD_BYVECPOT = 2 instead.\n" );   break;
+         default        : Aux_Error( ERROR_INFO, "unsupported CCSN_Mag (%d) !!\n", CCSN_Mag );
+      }
    }
 #  endif // #if MHD
+
+   if ( CCSN_Prob == CCSN )
+   {
+      Flag_User_Ptr            = Flag_CCSN;
+      Mis_GetTimeStep_User_Ptr = Mis_GetTimeStep_CCSN;
+   }
 #  endif // #if ( MODEL == HYDRO )
 
 
    if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ... done\n", __FUNCTION__ );
 
 } // FUNCTION : Init_TestProb_Hydro_CCSN
+
+
+
+#ifdef SUPPORT_HDF5
+//-------------------------------------------------------------------------------------------------------
+// Function    :  LoadField
+// Description :  Load a single field from the input compound dataset
+//
+// Note        :  1. This function works for arbitrary datatype (int, float, char, 1D array ...)
+//                2. Memory must be allocated for FieldPtr in advance with sufficient size (except for "char *")
+//                3. For loading a string, which has (type(FieldPtr) = (char *)), the memory must be freed
+//                   manually by calling free()
+//
+// Parameter   :  FieldName        : Name of the target field
+//                FieldPtr         : Pointer to store the retrieved data
+//                H5_SetID_Target  : HDF5 dataset  ID of the target compound variable
+//                H5_TypeID_Target : HDF5 datatype ID of the target compound variable
+//
+// Return      :  Success/fail <-> 0/<0
+//-------------------------------------------------------------------------------------------------------
+herr_t LoadField( const char *FieldName, void *FieldPtr,
+                  const hid_t H5_SetID_Target, const hid_t H5_TypeID_Target )
+{
+
+   int    H5_FieldIdx;
+   size_t H5_FieldSize;
+   hid_t  H5_TypeID_Field;    // datatype ID of the target field in the compound variable
+   hid_t  H5_TypeID_Load;     // datatype ID for loading the target field
+   herr_t H5_Status;
+
+
+// load
+   H5_FieldIdx = H5Tget_member_index( H5_TypeID_Target, FieldName );
+
+   if ( H5_FieldIdx >= 0 )
+   {
+      H5_TypeID_Field  = H5Tget_member_type( H5_TypeID_Target, H5_FieldIdx );
+      H5_FieldSize     = H5Tget_size( H5_TypeID_Field );
+
+      H5_TypeID_Load   = H5Tcreate( H5T_COMPOUND, H5_FieldSize );
+      H5_Status        = H5Tinsert( H5_TypeID_Load, FieldName, 0, H5_TypeID_Field );
+
+      H5_Status        = H5Dread( H5_SetID_Target, H5_TypeID_Load, H5S_ALL, H5S_ALL, H5P_DEFAULT, FieldPtr );
+      if ( H5_Status < 0 )    Aux_Error( ERROR_INFO, "failed to load the field \"%s\" !!\n", FieldName );
+
+      H5_Status        = H5Tclose( H5_TypeID_Field );
+      H5_Status        = H5Tclose( H5_TypeID_Load  );
+   }
+
+   else
+   {
+      Aux_Error( ERROR_INFO, "target field \"%s\" does not exist in the restart file !!\n", FieldName );
+      return -1;
+   } // if ( H5_FieldIdx >= 0 ) ... else ...
+
+   return 0;
+
+} // FUNCTION : LoadField
+#endif

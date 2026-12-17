@@ -239,6 +239,8 @@ void Aux_TakeNote()
       fprintf( Note, "NEUTRINO_SCHEME                 IDSA\n" );
 #     elif ( NEUTRINO_SCHEME == M1 )
       fprintf( Note, "NEUTRINO_SCHEME                 M1\n" );
+#     elif ( NEUTRINO_SCHEME == LEAKAGE )
+      fprintf( Note, "NEUTRINO_SCHEME                 LEAKAGE\n" );
 #     else
       fprintf( Note, "NEUTRINO_SCHEME                 UNKNOWN\n" );
 #     endif
@@ -852,6 +854,7 @@ void Aux_TakeNote()
 #     if ( MODEL == HYDRO )
       fprintf( Note, "#define SRC_NAUX_DLEP          % d\n",      SRC_NAUX_DLEP         );
       fprintf( Note, "#define SRC_NAUX_LIGHTBULB     % d\n",      SRC_NAUX_LIGHTBULB    );
+      fprintf( Note, "#define SRC_NAUX_LEAKAGE       % d\n",      SRC_NAUX_LEAKAGE      );
 #     endif
       fprintf( Note, "#define SRC_NAUX_USER          % d\n",      SRC_NAUX_USER         );
 #     ifdef GPU
@@ -1204,29 +1207,43 @@ void Aux_TakeNote()
 //    record the parameters of source terms
       fprintf( Note, "Parameters of Source Terms\n" );
       fprintf( Note, "***********************************************************************************\n" );
-      fprintf( Note, "SRC_ANY                        % d\n",      SrcTerms.Any              );
+      fprintf( Note, "SRC_ANY                        % d\n",      SrcTerms.Any                    );
 #     if ( MODEL == HYDRO )
-      fprintf( Note, "SRC_DELEPTONIZATION            % d\n",      SrcTerms.Deleptonization  );
-      fprintf( Note, "SRC_LIGHTBULB                  % d\n",      SrcTerms.Lightbulb        );
+      fprintf( Note, "SRC_DELEPTONIZATION            % d\n",      SrcTerms.Deleptonization        );
       if ( SrcTerms.Deleptonization ) {
-      fprintf( Note, "SRC_DELEP_ENU                  % 14.7e\n",  SrcTerms.Dlep_Enu         );
-      fprintf( Note, "SRC_DELEP_RHO1                 % 14.7e\n",  SrcTerms.Dlep_Rho1        );
-      fprintf( Note, "SRC_DELEP_RHO2                 % 14.7e\n",  SrcTerms.Dlep_Rho2        );
-      fprintf( Note, "SRC_DELEP_YE1                  % 14.7e\n",  SrcTerms.Dlep_Ye1         );
-      fprintf( Note, "SRC_DELEP_YE2                  % 14.7e\n",  SrcTerms.Dlep_Ye2         );
-      fprintf( Note, "SRC_DELEP_YEC                  % 14.7e\n",  SrcTerms.Dlep_Yec         ); }
-      if ( SrcTerms.Lightbulb ) {
-      fprintf( Note, "SRC_LIGHTBULB_LNUE             % 14.7e\n",  SrcTerms.Lightbulb_Lnue   );
-      fprintf( Note, "SRC_LIGHTBULB_TNUE             % 14.7e\n",  SrcTerms.Lightbulb_Tnue   ); }
-      fprintf( Note, "SRC_EXACTCOOLING               % d\n",      SrcTerms.ExactCooling     );
+      fprintf( Note, "SRC_DELEP_ENU                  % 14.7e\n",  SrcTerms.Dlep_Enu               );
+      fprintf( Note, "SRC_DELEP_RHO1                 % 14.7e\n",  SrcTerms.Dlep_Rho1              );
+      fprintf( Note, "SRC_DELEP_RHO2                 % 14.7e\n",  SrcTerms.Dlep_Rho2              );
+      fprintf( Note, "SRC_DELEP_YE1                  % 14.7e\n",  SrcTerms.Dlep_Ye1               );
+      fprintf( Note, "SRC_DELEP_YE2                  % 14.7e\n",  SrcTerms.Dlep_Ye2               );
+      fprintf( Note, "SRC_DELEP_YEC                  % 14.7e\n",  SrcTerms.Dlep_Yec               ); }
+#     ifdef NEUTRINO_SCHEME
+#     if   ( NEUTRINO_SCHEME == LIGHTBULB )
+      fprintf( Note, "SRC_LIGHTBULB                  % d\n",      SrcTerms.Lightbulb              );
+      fprintf( Note, "SRC_LIGHTBULB_LNUE             % 14.7e\n",  SrcTerms.Lightbulb_Lnue         );
+      fprintf( Note, "SRC_LIGHTBULB_TNUE             % 14.7e\n",  SrcTerms.Lightbulb_Tnue         );
+#     elif ( NEUTRINO_SCHEME == LEAKAGE   )
+      fprintf( Note, "SRC_LEAKAGE                    % d\n",      SrcTerms.Leakage                );
+      fprintf( Note, "SRC_LEAKAGE_NRADIUS            % d\n",      SrcTerms.Leakage_NRadius        );
+      fprintf( Note, "SRC_LEAKAGE_NTHETA             % d\n",      SrcTerms.Leakage_NTheta         );
+      fprintf( Note, "SRC_LEAKAGE_NPHI               % d\n",      SrcTerms.Leakage_NPhi           );
+      fprintf( Note, "SRC_LEAKAGE_BINSIZE_RADIUS     % 14.7e\n",  SrcTerms.Leakage_BinSize_Radius );
+      fprintf( Note, "SRC_LEAKAGE_RADIUSMAX          % 14.7e\n",  SrcTerms.Leakage_RadiusMax      );
+      fprintf( Note, "SRC_LEAKAGE_RADIUSMIN_LOG      % 14.7e\n",  SrcTerms.Leakage_RadiusMin_Log  );
+      fprintf( Note, "SRC_LEAKAGE_NUHEAT             % d\n",      SrcTerms.Leakage_NuHeat         );
+      fprintf( Note, "SRC_LEAKAGE_NUHEAT_FAC         % 14.7e\n",  SrcTerms.Leakage_NuHeat_Fac     );
+      fprintf( Note, "SRC_LEAKAGE_OPT_TEMP           % d\n",      SrcTerms.Leakage_Opt_Temp       );
+#     endif
+#     endif // #ifdef NEUTRINO_SCHEME
+#     endif // #if ( MODEL == HYDRO )
+      fprintf( Note, "SRC_EXACTCOOLING               % d\n",      SrcTerms.ExactCooling           );
 #     ifdef EXACT_COOLING
       if ( SrcTerms.ExactCooling ) {
-      fprintf( Note, "SRC_EC_TEF_N                   % d\n",      SrcTerms.EC_TEF_N         );
-      fprintf( Note, "SRC_EC_DTCOEF                  % 14.7e\n",  SrcTerms.EC_dtCoef        ); }
+      fprintf( Note, "SRC_EC_TEF_N                   % d\n",      SrcTerms.EC_TEF_N               );
+      fprintf( Note, "SRC_EC_DTCOEF                  % 14.7e\n",  SrcTerms.EC_dtCoef              ); }
 #     endif
-#     endif // #if ( MODEL == HYDRO )
-      fprintf( Note, "SRC_USER                       % d\n",      SrcTerms.User             );
-      fprintf( Note, "SRC_GPU_NPGROUP                % d\n",      SRC_GPU_NPGROUP           );
+      fprintf( Note, "SRC_USER                       % d\n",      SrcTerms.User                   );
+      fprintf( Note, "SRC_GPU_NPGROUP                % d\n",      SRC_GPU_NPGROUP                 );
       fprintf( Note, "***********************************************************************************\n" );
       fprintf( Note, "\n\n" );
 

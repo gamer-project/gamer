@@ -6,6 +6,7 @@
 #if ( MODEL == HYDRO )
 void Src_End_Deleptonization();
 void Src_End_Lightbulb();
+void Src_End_Leakage();
 #endif
 #ifdef EXACT_COOLING
 void Src_End_ExactCooling();
@@ -41,7 +42,11 @@ void Src_End()
 
    if ( SrcTerms.Lightbulb )
       Src_End_Lightbulb();
-#  endif
+
+   if ( SrcTerms.Leakage )
+      Src_End_Leakage();
+#  endif // if ( MODEL == HYDRO )
+
 #  ifdef EXACT_COOLING
    if ( SrcTerms.ExactCooling )
       Src_End_ExactCooling();

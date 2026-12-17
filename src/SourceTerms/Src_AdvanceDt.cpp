@@ -2,11 +2,6 @@
 
 
 
-// flag for checking whether the dEdt_Nu field is initialized
-bool IsInit_dEdt_Nu = false;
-
-
-
 
 //-------------------------------------------------------------------------------------------------------
 // Function    :  Src_AdvanceDt
@@ -45,9 +40,6 @@ void Src_AdvanceDt( const int lv, const double TimeNew, const double TimeOld, co
    InvokeSolver( SRC_SOLVER, lv, TimeNew, TimeOld, dt, NULL_REAL, SaveSg_Flu, SaveSg_Mag, NULL_INT,
                  OverlapMPI, Overlap_Sync );
 
-#  if ( MODEL == HYDRO )
-   if ( SrcTerms.Lightbulb )     IsInit_dEdt_Nu = true;
-#  endif
 #  ifdef EXACT_COOLING
    if ( SrcTerms.ExactCooling )  SrcTerms.EC_TCoolInit[lv] = true;
 #  endif

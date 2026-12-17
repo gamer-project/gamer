@@ -391,6 +391,8 @@ extern double     Src_Dlep_AuxArray_Flt     [SRC_NAUX_DLEP     ];
 extern int        Src_Dlep_AuxArray_Int     [SRC_NAUX_DLEP     ];
 extern double     Src_Lightbulb_AuxArray_Flt[SRC_NAUX_LIGHTBULB];
 extern int        Src_Lightbulb_AuxArray_Int[SRC_NAUX_LIGHTBULB];
+extern double     Src_Leakage_AuxArray_Flt  [SRC_NAUX_LEAKAGE  ];
+extern int        Src_Leakage_AuxArray_Int  [SRC_NAUX_LEAKAGE  ];
 extern double     Src_EC_AuxArray_Flt       [SRC_NAUX_EC       ];
 extern int        Src_EC_AuxArray_Int       [SRC_NAUX_EC       ];
 #endif
@@ -527,6 +529,14 @@ extern real       (*h_Mag_Array_S_In [2])[NCOMP_MAG ][ SRC_NXT_P1*SQR(SRC_NXT) ]
 #endif
 extern double     (*h_Corner_Array_S[2])[3];
 
+#if ( MODEL == HYDRO )
+extern real        *h_SrcLeakage_Radius;
+extern real        *h_SrcLeakage_tau;
+extern real        *h_SrcLeakage_chi;
+extern real        *h_SrcLeakage_HeatFlux;
+extern real        *h_SrcLeakage_HeatERms;
+extern real        *h_SrcLeakage_HeatEAve;
+#endif
 #ifdef EXACT_COOLING
 extern double      *h_SrcEC_TEF_lambda;
 extern double      *h_SrcEC_TEF_alpha;

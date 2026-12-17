@@ -6,6 +6,7 @@
 #if ( MODEL == HYDRO )
 void Src_Init_Deleptonization();
 void Src_Init_Lightbulb();
+void Src_Init_Leakage();
 #endif
 #ifdef EXACT_COOLING
 void Src_Init_ExactCooling();
@@ -40,6 +41,7 @@ void Src_Init()
 #  if ( MODEL == HYDRO )
    SrcTerms.Any |= SrcTerms.Deleptonization;
    SrcTerms.Any |= SrcTerms.Lightbulb;
+   SrcTerms.Any |= SrcTerms.Leakage;
    SrcTerms.Any |= SrcTerms.ExactCooling;
 #  endif
    SrcTerms.Any |= SrcTerms.User;
@@ -76,7 +78,16 @@ void Src_Init()
 #  endif
    SrcTerms.Lightbulb_AuxArrayDevPtr_Flt = NULL;
    SrcTerms.Lightbulb_AuxArrayDevPtr_Int = NULL;
+
+   SrcTerms.Leakage_FuncPtr              = NULL;
+   SrcTerms.Leakage_CPUPtr               = NULL;
+#  ifdef GPU
+   SrcTerms.Leakage_GPUPtr               = NULL;
 #  endif
+   SrcTerms.Leakage_AuxArrayDevPtr_Flt   = NULL;
+   SrcTerms.Leakage_AuxArrayDevPtr_Int   = NULL;
+#  endif // #if ( MODEL == HYDRO )
+
 #  ifdef EXACT_COOLING
    SrcTerms.EC_FuncPtr                   = NULL;
    SrcTerms.EC_CPUPtr                    = NULL;
@@ -89,6 +100,7 @@ void Src_Init()
    SrcTerms.EC_TEF_alpha_DevPtr          = NULL;
    SrcTerms.EC_TEFc_DevPtr               = NULL;
 #  endif // #ifdef EXACT_COOLING
+
    SrcTerms.User_FuncPtr                 = NULL;
    SrcTerms.User_CPUPtr                  = NULL;
 #  ifdef GPU
@@ -125,9 +137,22 @@ void Src_Init()
       if ( SrcTerms.Lightbulb_GPUPtr  == NULL )    Aux_Error( ERROR_INFO, "SrcTerms.Lightbulb_GPUPtr  == NULL !!\n" );
 #     endif
    }
-#  endif
 
-// (3) exact cooling
+// (3) leakage
+   if ( SrcTerms.Leakage )
+   {
+      Src_Init_Leakage();
+
+//    check if the source-term function is set properly
+      if ( SrcTerms.Leakage_FuncPtr == NULL )      Aux_Error( ERROR_INFO, "SrcTerms.Leakage_FuncPtr == NULL !!\n" );
+      if ( SrcTerms.Leakage_CPUPtr  == NULL )      Aux_Error( ERROR_INFO, "SrcTerms.Leakage_CPUPtr  == NULL !!\n" );
+#     ifdef GPU
+      if ( SrcTerms.Leakage_GPUPtr  == NULL )      Aux_Error( ERROR_INFO, "SrcTerms.Leakage_GPUPtr  == NULL !!\n" );
+#     endif
+   }
+#  endif // if ( MODEL == HYDRO )
+
+// (4) exact cooling
 #  ifdef EXACT_COOLING
    if ( SrcTerms.ExactCooling )
    {
@@ -142,7 +167,7 @@ void Src_Init()
    }
 #  endif // #ifdef EXACT_COOLING
 
-// (4) user-specified source term
+// (5) user-specified source term
    if ( SrcTerms.User )
    {
       if ( Src_Init_User_Ptr == NULL )             Aux_Error( ERROR_INFO, "Src_Init_User_Ptr == NULL !!\n" );

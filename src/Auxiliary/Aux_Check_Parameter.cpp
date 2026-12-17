@@ -938,8 +938,8 @@ void Aux_Check_Parameter()
 #     endif
 #  endif // #ifdef BAROTROPIC_EOS ... else ...
 
-#  if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME != LIGHTBULB  &&  NEUTRINO_SCHEME != IDSA  &&  NEUTRINO_SCHEME != M1 )
-#     error : ERROR : unsupported neutrino updating scheme (LIGHTBULB/IDSA/M1) !!
+#  if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME != LIGHTBULB  &&  NEUTRINO_SCHEME != IDSA  &&  NEUTRINO_SCHEME != M1  &&  NEUTRINO_SCHEME != LEAKAGE )
+#     error : ERROR : unsupported neutrino updating scheme (LIGHTBULB/IDSA/M1/LEAKAGE) !!
 #  endif
 
    if ( OPT__1ST_FLUX_CORR != FIRST_FLUX_CORR_NONE )
@@ -1631,10 +1631,6 @@ void Aux_Check_Parameter()
    if ( OPT__EXT_POT != EXT_POT_GREP )
       Aux_Error( ERROR_INFO, "OPT__EXT_POT != EXT_POT_GREP even though GREP is enabled in the Makefile !!\n" );
 
-#  ifdef UNSPLIT_GRAVITY
-#     error : ERROR : GREP and UNSPLIT_GRAVITY are incompatible !!
-#  endif
-
 #  if ( EOS != EOS_NUCLEAR )
    if ( GREP_OPT_PRES == GREP_PRES_BINDATA )
       Aux_Error( ERROR_INFO, "unsupported parameter \"%s = %d\" when EOS != EOS_NUCLEAR !!\n", "GREP_OPT_PRES", GREP_OPT_PRES );
@@ -1935,13 +1931,62 @@ void Aux_Check_Parameter()
 #     error : ERROR : SRC_GHOST_SIZE must be zero for now !!
 #  endif
 
-#  if ( MODEL == HYDRO  &&  EOS != EOS_NUCLEAR )
+#  if ( MODEL == HYDRO )
+#  if ( EOS != EOS_NUCLEAR )
+
    if ( SrcTerms.Deleptonization )
       Aux_Error( ERROR_INFO, "SRC_DELEPTONIZATION must work with EOS_NUCLEAR !!\n" );
 
    if ( SrcTerms.Lightbulb )
       Aux_Error( ERROR_INFO, "SRC_LIGHTBULB must work with EOS_NUCLEAR !!\n" );
+
+   if ( SrcTerms.Leakage )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE must work with EOS_NUCLEAR !!\n" );
+
+#  else
+
+   if ( SrcTerms.Lightbulb  &&  SrcTerms.Leakage )
+      Aux_Error( ERROR_INFO, "SRC_LIGHTBULB and SRC_LEAKAGE cannot be enabled simultaneously !!\n" );
+
+#  if ( NEUTRINO_SCHEME != LIGHTBULB )
+   if ( SrcTerms.Lightbulb )
+      Aux_Error( ERROR_INFO, "NEUTRINO_SCHEME != LIGHTBULB for the lightbulb scheme !!\n" );
 #  endif
+
+#  if ( NEUTRINO_SCHEME != LEAKAGE )
+   if ( SrcTerms.Leakage )
+      Aux_Error( ERROR_INFO, "NEUTRINO_SCHEME != LEAKAGE for the leakage scheme !!\n" );
+#  else
+   const int NRadius_Linear = int( SrcTerms.Leakage_RadiusMin_Log / SrcTerms.Leakage_BinSize_Radius );
+
+   if ( SrcTerms.Leakage_RadiusMax <= SrcTerms.Leakage_BinSize_Radius )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_RADIUSMAX (%14.7e) <= SRC_LEAKAGE_BINSIZE_RADIUS (%14.7e) !!\n",
+                 SrcTerms.Leakage_RadiusMax, SrcTerms.Leakage_BinSize_Radius );
+
+   if ( SrcTerms.Leakage_RadiusMax < SrcTerms.Leakage_RadiusMin_Log  )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_RADIUSMAX (%14.7e) < SRC_LEAKAGE_RADIUSMIN_LOG (%14.7e) !!\n",
+                 SrcTerms.Leakage_RadiusMax, SrcTerms.Leakage_RadiusMin_Log );
+
+   if ( SrcTerms.Leakage_RadiusMin_Log < SrcTerms.Leakage_BinSize_Radius )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_RADIUSMIN_LOG (%14.7e) < SRC_LEAKAGE_BINSIZE_RADIUS (%14.7e) !!\n",
+                 SrcTerms.Leakage_RadiusMin_Log, SrcTerms.Leakage_BinSize_Radius );
+
+   if ( SrcTerms.Leakage_NRadius < 2 )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_NRADIUS (%d) must be at least 2 !!\n", SrcTerms.Leakage_NRadius );
+
+   if ( NRadius_Linear > SrcTerms.Leakage_NRadius )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_NRADIUS (%d) must cover the linear bins !!\n", SrcTerms.Leakage_NRadius );
+
+   if ( NRadius_Linear == SrcTerms.Leakage_NRadius  &&
+        SrcTerms.Leakage_RadiusMax > SrcTerms.Leakage_RadiusMin_Log )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_NRADIUS (%d) must cover at least one logarithmic bin !!\n", SrcTerms.Leakage_NRadius );
+
+   if ( SrcTerms.Leakage_NPhi > 1  &&  SrcTerms.Leakage_NPhi % 2 )
+      Aux_Error( ERROR_INFO, "SRC_LEAKAGE_NPHI (%d) must be 1 or a multiple of 2 !!\n", SrcTerms.Leakage_NPhi );
+#  endif // #if ( NEUTRINO_SCHEME != LEAKAGE ) ... else ...
+
+#  endif // #if ( EOS != EOS_NUCLEAR ) ... else ...
+#  endif // #if ( MODEL == HYDRO )
 
 #  ifdef EXACT_COOLING
 #  if ( MODEL != HYDRO )

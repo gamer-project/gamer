@@ -2,27 +2,239 @@
 
 #if ( MODEL == HYDRO )
 
+#define CCSN_DENS_BOUNCE_THRESHOLD 2.0e14
 
-       double CCSN_CentralDens;
-       double CCSN_Rsh_Min = 0.0;
-       double CCSN_Rsh_Max = 0.0;
-       double CCSN_Rsh_Ave = 0.0;
+
+       double CCSN_PeakDens_CGS;
+       double CCSN_PeakDens_Code;
+
+       double CCSN_Rsh_Min      = 0.0;
+       double CCSN_Rsh_Max      = 0.0;
+       double CCSN_Rsh_Ave      = 0.0;
+       double CCSN_Rsh_Ave_V    = 0.0;
+       double CCSN_Rsh_Ave_Vinv = 0.0;
+
+       double CCSN_Leakage_NetHeatGain = 0.0;
+       double CCSN_Leakage_Lum    [3]  = { 0.0 };
+       double CCSN_Leakage_Heat   [3]  = { 0.0 };
+       double CCSN_Leakage_NetHeat[3]  = { 0.0 };
+       double CCSN_Leakage_EAve   [3]  = { 0.0 };
+       double CCSN_Leakage_RadNS  [3]  = { 0.0 };
+
 extern bool   CCSN_Is_PostBounce;
+extern double CCSN_BounceTime;
 extern double CCSN_Shock_ThresFac_Pres;
 extern double CCSN_Shock_ThresFac_Vel;
 extern int    CCSN_Shock_Weight;
 
+#if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME == LEAKAGE )
+       void Record_CCSN_Leakage();
+extern void Src_WorkBeforeMajorFunc_Leakage( const int lv, const double TimeNew, const double TimeOld, const double dt,
+                                             double AuxArray_Flt[], int AuxArray_Int[] );
+#endif
+
+
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Record_CCSN_CentralQuant
-// Description :  Record quantities at the center
+// Function    :  Record_CCSN_BounceTime
+// Description :  Record the bounce time if bounce has occurred
+//
+// Note        :  1. Invoked by SetParameter() and Record_CCSN()
+//-------------------------------------------------------------------------------------------------------
+void Record_CCSN_BounceTime()
+{
+
+   char FileName[2*MAX_STRING];
+
+   sprintf( FileName, "%s/Record__CCSN_BounceTime", OUTPUT_DIR );
+
+
+   if ( MPI_Rank == 0 )
+   {
+      if ( ! Aux_CheckFileExist(FileName)  &&  CCSN_BounceTime > 0.0 )
+      {
+         FILE *File = fopen( FileName, "w" );
+
+         Aux_Message( File, "Bounce Time: %14.7e seconds\n", CCSN_BounceTime * UNIT_T );
+
+         fclose( File );
+      }
+   }
+
+} // FUNCTION : Record_CCSN_BounceTime()
+
+
+
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Record_CCSN_Properties
+// Description :  Record central quantities and other CCSN properties, including
+//                the CCSN center, shock radius, and neutrino leakage information
 //
 // Note        :  1. Invoked by Record_CCSN()
 //                2. The center here is defined as the cell with highest density
 //-------------------------------------------------------------------------------------------------------
-void Record_CCSN_CentralQuant()
+void Record_CCSN_Properties()
 {
+
+// find the peak density and its location
+   Extrema_t Extrema;
+
+   Extrema.Field     = _DENS;
+   Extrema.Radius    = __FLT_MAX__;
+   Extrema.Center[0] = amr->BoxCenter[0];
+   Extrema.Center[1] = amr->BoxCenter[1];
+   Extrema.Center[2] = amr->BoxCenter[2];
+
+   Aux_FindExtrema( &Extrema, EXTREMA_MAX, 0, TOP_LEVEL, PATCH_LEAF );
+
+
+// get the leakage scheme quantities
+#  if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME == LEAKAGE )
+   if ( CCSN_Is_PostBounce )   Record_CCSN_Leakage();
+
+   const int NColumn = 28;
+#  else
+   const int NColumn = 14;
+#  endif
+
+
+// write to the file "Record__CCSN_Properties" by the MPI process which has the target patch
+   if ( MPI_Rank == Extrema.Rank )
+   {
+
+      static bool FirstTime = true;
+
+      char     FileName[2*MAX_STRING];
+      sprintf( FileName, "%s/Record__CCSN_Properties", OUTPUT_DIR );
+
+//    file header
+      if ( FirstTime )
+      {
+         if ( Aux_CheckFileExist(FileName) )
+            Aux_Message( stderr, "WARNING : file \"%s\" already exists !!\n", FileName );
+
+         else
+         {
+            FILE *File = fopen( FileName, "w" );
+
+//          column index
+            Aux_Message( File, "# %13s  %8s", "[ 1]", "[ 2]" );
+            for (int c=2; c<NColumn; c++)   Aux_Message( File, "  %13s[%2d]", "", c+1 );
+            Aux_Message( File, "\n" );
+
+//          field name
+            Aux_Message( File, "# %13s  %8s",              "Time", "Step"                                    );
+            Aux_Message( File, "  %17s  %17s  %17s",       "PosX", "PosY", "PosZ"                            );
+            Aux_Message( File, "  %17s  %17s",             "Dens", "Ye"                                      );
+            Aux_Message( File, "  %17s  %17s  %17s  %17s", "Rsh_Min", "Rsh_Ave_V", "Rsh_Ave_Vinv", "Rsh_Max" );
+            Aux_Message( File, "  %17s  %17s  %17s",       "GREP_PosX", "GREP_PosY", "GREP_PosZ"             );
+
+#           if ( NEUTRINO_SCHEME == LEAKAGE )
+            Aux_Message( File, "  %17s",             "Leak_NetHeat_Gain"                                       );
+            Aux_Message( File, "  %17s  %17s  %17s",      "Leak_Lum_Nue",     "Leak_Lum_Nua",   "Leak_Lum_Nux" );
+            Aux_Message( File, "  %17s  %17s",           "Leak_Heat_Nue",    "Leak_Heat_Nua"                   );
+            Aux_Message( File, "  %17s  %17s",        "Leak_NetHeat_Nue", "Leak_NetHeat_Nua"                   );
+            Aux_Message( File, "  %17s  %17s  %17s",     "Leak_EAve_Nue",    "Leak_EAve_Nua",  "Leak_EAve_Nux" );
+            Aux_Message( File, "  %17s  %17s  %17s",    "Leak_RadNS_Nue",   "Leak_RadNS_Nua", "Leak_RadNS_Nux" );
+#           endif
+            Aux_Message( File, "\n" );
+
+//          field unit
+            Aux_Message( File, "# %13s  %8s",              "[sec]", "[1]"                 );
+            Aux_Message( File, "  %17s  %17s  %17s",       "[cm]", "[cm]", "[cm]"         );
+            Aux_Message( File, "  %17s  %17s",             "[g/cm^3]", "[1]"              );
+            Aux_Message( File, "  %17s  %17s  %17s  %17s", "[cm]", "[cm]", "[cm]", "[cm]" );
+            Aux_Message( File, "  %17s  %17s  %17s",       "[cm]", "[cm]", "[cm]"         );
+
+#           if ( NEUTRINO_SCHEME == LEAKAGE )
+            Aux_Message( File, "  %17s",             "[erg/s]"                       );
+            Aux_Message( File, "  %17s  %17s  %17s", "[erg/s]", "[erg/s]", "[erg/s]" );
+            Aux_Message( File, "  %17s  %17s",       "[erg/s]", "[erg/s]"            );
+            Aux_Message( File, "  %17s  %17s",       "[erg/s]", "[erg/s]"            );
+            Aux_Message( File, "  %17s  %17s  %17s", "[MeV]", "[MeV]", "[MeV]"       );
+            Aux_Message( File, "  %17s  %17s  %17s", "[cm]", "[cm]", "[cm]"          );
+#           endif
+            Aux_Message( File, "\n" );
+
+            fclose( File );
+         }
+
+         FirstTime = false;
+      }
+
+//    output data
+      const int  lv  = Extrema.Level;
+      const int  PID = Extrema.PID;
+      const int  i   = Extrema.Cell[0];
+      const int  j   = Extrema.Cell[1];
+      const int  k   = Extrema.Cell[2];
+
+      const real PeakDens        = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[DENS][k][j][i];
+#     ifdef YE
+      const real PeakDens_YeDens = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[YE  ][k][j][i];
+#     else
+      const real PeakDens_YeDens = (real)0.0;
+#     endif
+
+      FILE *File = fopen( FileName, "a" );
+
+      Aux_Message( File, "  %13.7e  %8ld",                   Time[0]*UNIT_T, Step                                                                      );
+      Aux_Message( File, "  %17.7e  %17.7e  %17.7e",         Extrema.Coord[0]*UNIT_L, Extrema.Coord[1]*UNIT_L, Extrema.Coord[2]*UNIT_L                 );
+      Aux_Message( File, "  %17.7e  %17.7e",                 PeakDens*UNIT_D, PeakDens_YeDens / PeakDens                                               );
+      Aux_Message( File, "  %17.7e  %17.7e  %17.7e  %17.7e", CCSN_Rsh_Min*UNIT_L, CCSN_Rsh_Ave_V*UNIT_L, CCSN_Rsh_Ave_Vinv*UNIT_L, CCSN_Rsh_Max*UNIT_L );
+#     ifdef GREP
+      for (int i=0; i<3; i++)   Aux_Message( File, "  %17.7e", GREP_Center   [i]*UNIT_L );
+#     else
+      for (int i=0; i<3; i++)   Aux_Message( File, "  %17.7e", amr->BoxCenter[i]*UNIT_L );
+#     endif
+
+#     if ( NEUTRINO_SCHEME == LEAKAGE )
+      Aux_Message( File, "  %17.7e",                 CCSN_Leakage_NetHeatGain                                                );
+      Aux_Message( File, "  %17.7e  %17.7e  %17.7e", CCSN_Leakage_Lum    [0], CCSN_Leakage_Lum    [1], CCSN_Leakage_Lum  [2] );
+      Aux_Message( File, "  %17.7e  %17.7e",         CCSN_Leakage_Heat   [0], CCSN_Leakage_Heat   [1]                        );
+      Aux_Message( File, "  %17.7e  %17.7e",         CCSN_Leakage_NetHeat[0], CCSN_Leakage_NetHeat[1]                        );
+      Aux_Message( File, "  %17.7e  %17.7e  %17.7e", CCSN_Leakage_EAve   [0], CCSN_Leakage_EAve   [1], CCSN_Leakage_EAve [2] );
+      Aux_Message( File, "  %17.7e  %17.7e  %17.7e", CCSN_Leakage_RadNS  [0], CCSN_Leakage_RadNS  [1], CCSN_Leakage_RadNS[2] );
+#     endif
+      Aux_Message( File, "\n" );
+
+      fclose( File );
+
+   } // if ( MPI_Rank == 0 )
+
+
+// store the central density for detecting core bounces
+   CCSN_PeakDens_Code = Extrema.Value;
+   CCSN_PeakDens_CGS  = Extrema.Value * UNIT_D;
+
+} // FUNCTION : Record_CCSN_Properties()
+
+
+
+#if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME == LEAKAGE )
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Record_CCSN_Leakage
+// Description :  Compute the net heating in the gain region, and the total luminosity,
+//                heating rate, and net heating rate from the leakage scheme
+//
+// Note        :  1. Invoked by Record_CCSN_Properties()
+//-------------------------------------------------------------------------------------------------------
+void Record_CCSN_Leakage()
+{
+
+   const int    NType_Neutrino = 3;
+   const double Const_hc_MeVcm_CUBE = CUBE( 1.0e-6 * 2.0 * M_PI * Const_Planck_eV * Const_c );
+
+// update leakage data at TimeNew on lv=0
+   const int    lv = 0;
+   const double TimeNew = amr->FluSgTime[lv][ amr->FluSg[lv] ];
+
+   Src_WorkBeforeMajorFunc_Leakage( lv, TimeNew, TimeNew, 0.0,
+                                    Src_Leakage_AuxArray_Flt, Src_Leakage_AuxArray_Int );
+
+// enable the record mode
+   Src_Leakage_AuxArray_Int[3] = LEAK_MODE_RECORD;
 
 // allocate memory for per-thread arrays
 #  ifdef OPENMP
@@ -31,14 +243,17 @@ void Record_CCSN_CentralQuant()
    const int NT = 1;
 #  endif
 
-   const int      NData_Int = 6; // MPI_Rank, lv, PID, i, j, k
-   const int      NData_Flt = 4; // dens, x, y, z
-         int      Data_Int[NData_Int] = { 0 };
-         double   Data_Flt[NData_Flt] = { -__DBL_MAX__ };
-         int      OMP_Data_Int[NT][NData_Int];
-         double **OMP_Data_Flt = NULL;
+   double NetHeatGain = 0.0; // net heating rate in gain region
+   double Lum    [NType_Neutrino] = { 0.0 };
+   double Heat   [NType_Neutrino] = { 0.0 };
+   double NetHeat[NType_Neutrino] = { 0.0 };
 
-   Aux_AllocateArray2D( OMP_Data_Flt, NT, NData_Flt );
+   double *OMP_NetHeatGain = new double [NT];
+   double **OMP_Lum, **OMP_Heat, **OMP_NetHeat;
+
+   Aux_AllocateArray2D( OMP_Lum,     NT, NType_Neutrino );
+   Aux_AllocateArray2D( OMP_Heat,    NT, NType_Neutrino );
+   Aux_AllocateArray2D( OMP_NetHeat, NT, NType_Neutrino );
 
 
 #  pragma omp parallel
@@ -50,151 +265,122 @@ void Record_CCSN_CentralQuant()
 #     endif
 
 //    initialize arrays
-      for (int b=0; b<NData_Int; b++)   OMP_Data_Int[TID][b] = -1;
-      for (int b=0; b<NData_Flt; b++)   OMP_Data_Flt[TID][b] = -__DBL_MAX__;
+      OMP_NetHeatGain[TID] = 0.0;
 
-      for (int lv=0; lv<NLEVEL; lv++)
+      for (int n=0; n<NType_Neutrino; n++)
       {
-         const double dh = amr->dh[lv];
+         OMP_Lum    [TID][n] = 0.0;
+         OMP_Heat   [TID][n] = 0.0;
+         OMP_NetHeat[TID][n] = 0.0;
+      }
 
-#        pragma omp for schedule( runtime )
+//    loop over all levels
+      for (int lv=0; lv<=MAX_LEVEL; lv++)
+      {
+         if ( NPatchTotal[lv] == 0 )   continue;
+
+         const double dh     = amr->dh[lv];
+         const double dv_CGS = CUBE( dh * UNIT_L );
+
+#        pragma omp for schedule( static )
          for (int PID=0; PID<amr->NPatchComma[lv][1]; PID++)
          {
-            if ( amr->patch[0][lv][PID]->son != -1 )  continue;
+//          skip non-leaf patches
+            if ( amr->patch[0][lv][PID]->son != -1 )   continue;
 
-            for (int k=0; k<PS1; k++)  {  const double z = amr->patch[0][lv][PID]->EdgeL[2] + (k+0.5)*dh;
-            for (int j=0; j<PS1; j++)  {  const double y = amr->patch[0][lv][PID]->EdgeL[1] + (j+0.5)*dh;
-            for (int i=0; i<PS1; i++)  {  const double x = amr->patch[0][lv][PID]->EdgeL[0] + (i+0.5)*dh;
+            const double z0 = amr->patch[0][lv][PID]->EdgeL[2];
+            const double y0 = amr->patch[0][lv][PID]->EdgeL[1];
+            const double x0 = amr->patch[0][lv][PID]->EdgeL[0];
 
-               const double dens = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[DENS][k][j][i];
+            for (int k=0; k<PS1; k++)  {  const double z = z0 + (k+0.5)*dh;
+            for (int j=0; j<PS1; j++)  {  const double y = y0 + (j+0.5)*dh;
+            for (int i=0; i<PS1; i++)  {  const double x = x0 + (i+0.5)*dh;
 
-               if ( dens > OMP_Data_Flt[TID][0] )
-               {
-                  OMP_Data_Int[TID][0] = MPI_Rank;
-                  OMP_Data_Int[TID][1] = lv;
-                  OMP_Data_Int[TID][2] = PID;
-                  OMP_Data_Int[TID][3] = i;
-                  OMP_Data_Int[TID][4] = j;
-                  OMP_Data_Int[TID][5] = k;
+//             get the input arrays
+               real fluid[FLU_NIN_S];
 
-                  OMP_Data_Flt[TID][0] = dens;
-                  OMP_Data_Flt[TID][1] = x;
-                  OMP_Data_Flt[TID][2] = y;
-                  OMP_Data_Flt[TID][3] = z;
-               }
+               for (int v=0; v<FLU_NIN_S; v++)  fluid[v] = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[v][k][j][i];
+
+#              ifdef MHD
+               real B[NCOMP_MAG];
+
+               MHD_GetCellCenteredBFieldInPatch( B, lv, PID, i, j, k, amr->MagSg[lv] );
+#              else
+               real *B = NULL;
+#              endif
+
+               SrcTerms.Leakage_CPUPtr( fluid, B, &SrcTerms, 0.0, NULL_REAL, x, y, z, NULL_REAL, NULL_REAL,
+                                        MIN_DENS, MIN_PRES, MIN_EINT, PassiveFloorMask, &EoS,
+                                        Src_Leakage_AuxArray_Flt, Src_Leakage_AuxArray_Int );
+
+               if ( fluid[DENS] > 0.0 )
+                  OMP_NetHeatGain[TID] += fluid[DENS] * dv_CGS;
+
+               OMP_Lum    [TID][0] += fluid[MOMX] * dv_CGS;
+               OMP_Lum    [TID][1] += fluid[MOMY] * dv_CGS;
+               OMP_Lum    [TID][2] += fluid[MOMZ] * dv_CGS;
+               OMP_Heat   [TID][0] += fluid[ENGY] * dv_CGS;
+#              ifdef YE
+               OMP_Heat   [TID][1] += fluid[YE  ] * dv_CGS;
+#              endif
+#              ifdef DYEDT_NU
+               OMP_NetHeat[TID][0] += fluid[DEDT_NU ] * dv_CGS;
+               OMP_NetHeat[TID][1] += fluid[DYEDT_NU] * dv_CGS;
+#              endif
 
             }}} // i,j,k
          } // for (int PID=0; PID<amr->NPatchComma[lv][1]; PID++)
-      } // for (int lv=0; lv<NLEVEL; lv++)
+      } // for (int lv=0; lv<=MAX_LEVEL; lv++)
    } // OpenMP parallel region
 
 
-// find the maximum over all OpenMP threads
-   for (int TID=0; TID<NT; TID++)
+// sum over all OpenMP threads
+   for (int t=0; t<NT; t++)
    {
-      if ( OMP_Data_Flt[TID][0] > Data_Flt[0] )
+      NetHeatGain += OMP_NetHeatGain[t];
+
+      for (int n=0; n<NType_Neutrino; n++)
       {
-         for (int b=0; b<NData_Int; b++)   Data_Int[b] = OMP_Data_Int[TID][b];
-         for (int b=0; b<NData_Flt; b++)   Data_Flt[b] = OMP_Data_Flt[TID][b];
+         Lum    [n] += OMP_Lum    [t][n];
+         Heat   [n] += OMP_Heat   [t][n];
+         NetHeat[n] += OMP_NetHeat[t][n];
       }
    }
 
-// free per-thread arrays
-   Aux_DeallocateArray2D( OMP_Data_Flt );
 
-
-// collect data from all ranks
+// collect data from all ranks (in-place reduction)
 #  ifndef SERIAL
-   {
-      int    Data_Int_All[MPI_NRank * NData_Int];
-      double Data_Flt_All[MPI_NRank * NData_Flt];
-
-      MPI_Allgather( Data_Int, NData_Int, MPI_INT,    Data_Int_All, NData_Int, MPI_INT,    MPI_COMM_WORLD );
-      MPI_Allgather( Data_Flt, NData_Flt, MPI_DOUBLE, Data_Flt_All, NData_Flt, MPI_DOUBLE, MPI_COMM_WORLD );
-
-      for (int i=0; i<MPI_NRank; i++)
-      {
-         if ( Data_Flt_All[i * NData_Flt] >= Data_Flt[0] )
-         {
-            for (int b=0; b<NData_Int; b++)   Data_Int[b] = Data_Int_All[i * NData_Int + b];
-            for (int b=0; b<NData_Flt; b++)   Data_Flt[b] = Data_Flt_All[i * NData_Flt + b];
-         }
-      }
-   }
+   MPI_Allreduce( MPI_IN_PLACE, &NetHeatGain, 1,              MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE,  Lum,         NType_Neutrino, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE,  Heat,        NType_Neutrino, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE,  NetHeat,     NType_Neutrino, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
 #  endif // ifndef SERIAL
 
 
-// write to the file "Record__CentralQuant" by the MPI process which has the target patch
-   if ( MPI_Rank == Data_Int[0] )
+// store the results with correction
+   CCSN_Leakage_NetHeatGain = NetHeatGain;
+
+   for (int n=0; n<NType_Neutrino; n++)
    {
-
-      static bool FirstTime = true;
-
-      char     filename_central_quant[2*MAX_STRING];
-      sprintf( filename_central_quant, "%s/Record__CentralQuant", OUTPUT_DIR );
-
-//    file header
-      if ( FirstTime )
-      {
-         if ( Aux_CheckFileExist(filename_central_quant) )
-         {
-             Aux_Message( stderr, "WARNING : file \"%s\" already exists !!\n", filename_central_quant );
-         }
-
-         else
-         {
-             FILE *file_cent_quant = fopen( filename_central_quant, "w" );
-             fprintf( file_cent_quant, "#%14s %12s %16s %16s %16s %16s %16s %16s %16s %16s %16s %16s %16s\n",
-                                       "1_Time [sec]", "2_Step", "3_PosX [cm]", "4_PosY [cm]", "5_PosZ [cm]",
-                                       "6_Dens [g/cm^3]", "7_Ye", "8_Rsh_Min [cm]", "9_Rsh_Ave [cm]", "10_Rsh_Max [cm]",
-                                       "11_GREP_PosX [cm]", "12_GREP_PosY [cm]", "13_GREP_PosZ [cm]" );
-             fclose( file_cent_quant );
-         }
-
-         FirstTime = false;
-      }
-
-//    output data
-      const int  lv  = Data_Int[1];
-      const int  PID = Data_Int[2];
-      const int  i   = Data_Int[3];
-      const int  j   = Data_Int[4];
-      const int  k   = Data_Int[5];
-            real u[NCOMP_TOTAL];
-
-      for (int v=0; v<NCOMP_TOTAL; v++)   u[v] = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[v][k][j][i];
-
-#     ifdef YE
-      const real Ye = u[YE] / u[DENS];
-#     else
-      const real Ye = (real)0.0;
-#     endif
-
-      FILE *file_cent_quant = fopen( filename_central_quant, "a" );
-
-      fprintf( file_cent_quant, "%15.7e %12ld %16.7e %16.7e %16.7e %16.7e %16.7e %16.7e %16.7e %16.7e",
-               Time[0]*UNIT_T, Step, Data_Flt[1]*UNIT_L, Data_Flt[2]*UNIT_L, Data_Flt[3]*UNIT_L,
-               u[DENS]*UNIT_D, Ye, CCSN_Rsh_Min*UNIT_L, CCSN_Rsh_Ave*UNIT_L, CCSN_Rsh_Max*UNIT_L );
-
-#     ifdef GREP
-      fprintf( file_cent_quant, " %16.7e %16.7e %16.7e",
-               GREP_Center[0]*UNIT_L, GREP_Center[1]*UNIT_L, GREP_Center[2]*UNIT_L );
-#     else
-      fprintf( file_cent_quant, " %16.7e %16.7e %16.7e",
-               amr->BoxCenter[0]*UNIT_L, amr->BoxCenter[1]*UNIT_L, amr->BoxCenter[2]*UNIT_L );
-#     endif
-
-      fprintf( file_cent_quant, "\n" );
-
-      fclose( file_cent_quant );
-
-   } // if ( MPI_Rank == 0 )
+      CCSN_Leakage_Lum    [n] = Lum    [n] / Const_hc_MeVcm_CUBE;
+      CCSN_Leakage_Heat   [n] = Heat   [n] / Const_hc_MeVcm_CUBE;
+      CCSN_Leakage_NetHeat[n] = NetHeat[n] / Const_hc_MeVcm_CUBE;
+   }
 
 
-// store the central density in cgs unit for detecting core bounces
-   CCSN_CentralDens = Data_Flt[0] * UNIT_D;
+// reset to the evolution mode
+   Src_Leakage_AuxArray_Int[3] = LEAK_MODE_EVOLVE;
 
-} // FUNCTION : Record_CCSN_CentralQuant()
+
+// free per-thread arrays
+   delete [] OMP_NetHeatGain;
+
+   Aux_DeallocateArray2D( OMP_Lum     );
+   Aux_DeallocateArray2D( OMP_Heat    );
+   Aux_DeallocateArray2D( OMP_NetHeat );
+
+} // FUNCTION : Record_CCSN_Leakage()
+#endif // if ( defined NEUTRINO_SCHEME  &&  NEUTRINO_SCHEME == LEAKAGE )
 
 
 
@@ -344,34 +530,48 @@ void Record_CCSN_GWSignal()
 
       static bool FirstTime = true;
 
-      char filename_QuadMom_2nd[2*MAX_STRING];
-      sprintf( filename_QuadMom_2nd, "%s/Record__QuadMom_2nd", OUTPUT_DIR );
+      char FileName[2*MAX_STRING];
+      sprintf( FileName, "%s/Record__QuadMom_2nd", OUTPUT_DIR );
 
 //    file header
       if ( FirstTime )
       {
-         if ( Aux_CheckFileExist(filename_QuadMom_2nd) )
+         if ( Aux_CheckFileExist(FileName) )
          {
-             Aux_Message( stderr, "WARNING : file \"%s\" already exists !!\n", filename_QuadMom_2nd );
+            Aux_Message( stderr, "WARNING : file \"%s\" already exists !!\n", FileName );
          }
          else
          {
-             FILE *file_QuadMom_2nd = fopen( filename_QuadMom_2nd, "w" );
-             fprintf( file_QuadMom_2nd, "#%14s %12s %16s %16s %16s %16s %16s %16s\n",
-                                        "Time [sec]", "Step", "Ixx", "Ixy", "Ixz", "Iyy", "Iyz", "Izz" );
-             fclose( file_QuadMom_2nd );
+            FILE *File = fopen( FileName, "w" );
+
+//          column index
+            Aux_Message( File, "# %13s  %8s", "[1]", "[2]" );
+            for (int c=2; c<8; c++)   Aux_Message( File, "  %14s[%1d]", "", c+1 );
+            Aux_Message( File, "\n" );
+
+//          field name
+            Aux_Message( File, "# %13s  %8s",                          "Time", "Step"                           );
+            Aux_Message( File, "  %17s  %17s  %17s  %17s  %17s  %17s", "Ixx", "Ixy", "Ixz", "Iyy", "Iyz", "Izz" );
+            Aux_Message( File, "\n" );
+
+//          field unit
+            Aux_Message( File, "# %13s  %8s",                          "[sec]", "[1]"                                 );
+            Aux_Message( File, "  %17s  %17s  %17s  %17s  %17s  %17s", "[cm]", "[cm]", "[cm]", "[cm]", "[cm]", "[cm]" );
+            Aux_Message( File, "\n" );
+
+            fclose( File );
          }
 
          FirstTime = false;
       }
 
-      FILE *file_QuadMom_2nd = fopen( filename_QuadMom_2nd, "a" );
+      FILE *File = fopen( FileName, "a" );
 
-                                    fprintf( file_QuadMom_2nd, "%15.7e %12ld", Time[0] * UNIT_T, Step );
-      for (int b=0; b<NData; b++)   fprintf( file_QuadMom_2nd, "%17.7e", QuadMom_2nd[b] );
-                                    fprintf( file_QuadMom_2nd, "\n" );
+                                    Aux_Message( File, "%15.7e  %8ld", Time[0] * UNIT_T, Step );
+      for (int b=0; b<NData; b++)   Aux_Message( File, "%19.7e", QuadMom_2nd[b] );
+                                    Aux_Message( File, "\n" );
 
-      fclose( file_QuadMom_2nd );
+      fclose( File );
 
    } // if ( MPI_Rank == 0 )
 
@@ -386,17 +586,17 @@ void Record_CCSN_GWSignal()
 //
 // Note        :  1. Invoked by Record_CCSN()
 //             :  2. Based on two criteria:
-//                   --> (a) The central density is larger than 2e14
-//                       (b) Any cells within 30km has entropy larger than 3
+//                   --> (a) The central density is larger than CCSN_DENS_BOUNCE_THRESHOLD (2e14)
+//                       (b) Any cell within 30 km has entropy larger than 3
 //-------------------------------------------------------------------------------------------------------
 void Detect_CoreBounce()
 {
 
-// (1) criterion 1: central density is larger than 2e14
-   if ( CCSN_CentralDens < 2e14 )   return;
+// (1) criterion 1: central density is larger than CCSN_DENS_BOUNCE_THRESHOLD (2e14)
+   if ( CCSN_PeakDens_CGS < CCSN_DENS_BOUNCE_THRESHOLD )   return;
 
 
-// (2) criterion 2: any cells within 30km has entropy larger than 3
+// (2) criterion 2: any cell within 30km has entropy larger than 3
    double Center[3];
 
 #  ifdef GREP
@@ -488,15 +688,28 @@ void Detect_CoreBounce()
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Detect_Shock
+// Function    :  Compute_ShockRadius
 // Description :  Measure the minimum, maximum, and average shock radius if a shock is present
 //
 // Note        :  1. Invoked by Record_CCSN()
-//                2. The average shock radius is weighted by the inverse cell volume
+//                2. The average shock radius is weighted by either the cell volume or inverse cell volume
 //                3. Ref: Balsara and Spicer, 1999, JCP, 149, 270, sec 2.2
 //-------------------------------------------------------------------------------------------------------
-void Detect_Shock()
+void Compute_ShockRadius()
 {
+
+   const int    SHK_GHOST_SIZE = 1;
+   const int    SHK_NXT        = PS1 + 2*SHK_GHOST_SIZE;
+   const int    SHK_NXT_P1     = SHK_NXT + 1;
+   const int    NPG_Max        = FLU_GPU_NPGROUP;
+   const int    Stride1        = CUBE( SHK_NXT );
+   const int    Stride2        = NCOMP_TOTAL * Stride1;
+   const int    Stride3        = NCOMP_MAG * SQR( SHK_NXT ) * SHK_NXT_P1;
+   const double BoxCenter[3]   = { amr->BoxCenter[0], amr->BoxCenter[1], amr->BoxCenter[2] };
+
+#  ifndef MHD
+   const int OPT__MAG_INT_SCHEME = INT_NONE;
+#  endif
 
 #  ifdef OPENMP
    const int NT = OMP_NTHREAD;
@@ -504,42 +717,43 @@ void Detect_Shock()
    const int NT = 1;
 #  endif
 
-   const int NGhost  = 1;
-   const int PS1P2   = PS1 + 2*NGhost;
-   const int NPG_Max = FLU_GPU_NPGROUP;
-   const int TVarCC  = _DENS | _PASSIVE | _VELX | _VELY | _VELZ | _PRES;
-   const int Stride1 = CUBE( PS1P2 );
-   const int Stride2 = NCOMP_TOTAL * Stride1;
-   const int VELX    = NCOMP_PASSIVE + 1;
-   const int VELY    = NCOMP_PASSIVE + 2;
-   const int VELZ    = NCOMP_PASSIVE + 3;
-   const int PRES    = NCOMP_PASSIVE + 4;
-
 
    double Center[3];
-   double Shock_Min    =  HUGE_NUMBER;
-   double Shock_Max    = -HUGE_NUMBER;
-   double Shock_Ave    =  0.0;
-   double Shock_Weight =  0.0;
-   int    Shock_Found  =  false;
+   double Shock_Min         =  HUGE_NUMBER;
+   double Shock_Max         = -HUGE_NUMBER;
+   double Shock_Ave_V       =  0.0;
+   double Shock_Ave_Vinv    =  0.0;
+   double Shock_Weight_V    =  0.0;
+   double Shock_Weight_Vinv =  0.0;
+   int    Shock_Found       =  false;
 
-   double OMP_Shock_Min   [NT];
-   double OMP_Shock_Max   [NT];
-   double OMP_Shock_Ave   [NT];
-   double OMP_Shock_Weight[NT];
-   int    OMP_Shock_Found [NT];
+   double OMP_Shock_Min        [NT];
+   double OMP_Shock_Max        [NT];
+   double OMP_Shock_Ave_V      [NT];
+   double OMP_Shock_Ave_Vinv   [NT];
+   double OMP_Shock_Weight_V   [NT];
+   double OMP_Shock_Weight_Vinv[NT];
+   int    OMP_Shock_Found      [NT];
 
-   real *OMP_Fluid    = new real [ 8*NPG_Max*Stride2 ];
-   real *OMP_Pres_Min = new real [ 8*NPG_Max*Stride1 ];
-   real *OMP_Cs_Min   = new real [ 8*NPG_Max*Stride1 ];
+   real *OMP_Fluid    = new real [ 8*NPG_Max*NCOMP_TOTAL*CUBE(SHK_NXT) ];
+   real *OMP_Pres_Min = new real [ 8*NPG_Max*            CUBE(SHK_NXT) ];
+   real *OMP_Cs_Min   = new real [ 8*NPG_Max*            CUBE(SHK_NXT) ];
+#  ifdef MHD
+   real *OMP_Mag      = new real [ 8*NPG_Max*NCOMP_MAG  * SQR(SHK_NXT)*SHK_NXT_P1 ];
+#  else
+   real *OMP_Mag      = NULL;
+#  endif
+
 
    for (int t=0; t<NT; t++)
    {
-      OMP_Shock_Min   [t] =  HUGE_NUMBER;
-      OMP_Shock_Max   [t] = -HUGE_NUMBER;
-      OMP_Shock_Ave   [t] = 0.0;
-      OMP_Shock_Weight[t] = 0.0;
-      OMP_Shock_Found [t] = false;
+      OMP_Shock_Min        [t] =  HUGE_NUMBER;
+      OMP_Shock_Max        [t] = -HUGE_NUMBER;
+      OMP_Shock_Ave_V      [t] = 0.0;
+      OMP_Shock_Ave_Vinv   [t] = 0.0;
+      OMP_Shock_Weight_V   [t] = 0.0;
+      OMP_Shock_Weight_Vinv[t] = 0.0;
+      OMP_Shock_Found      [t] = false;
    }
 
 #  ifdef GREP
@@ -553,16 +767,9 @@ void Detect_Shock()
    {
       const double dh        = amr->dh[lv];
       const double dv        = CUBE( dh );
+      const double _dv       = 1.0 / dv;
       const int    NTotal    = amr->NPatchComma[lv][1] / 8;
             int   *PID0_List = new int [NTotal];
-
-      double Weight;
-      switch ( CCSN_Shock_Weight )
-      {
-         case 1  : Weight = dv;        break;
-         case 2  : Weight = 1.0/dv;    break;
-         default : Aux_Error( ERROR_INFO, "unsupported CCSN_Shock_Weight (%d) !!\n", CCSN_Shock_Weight );
-      }
 
       for (int t=0; t<NTotal; t++)  PID0_List[t] = 8*t;
 
@@ -570,13 +777,12 @@ void Detect_Shock()
       {
          const int NPG = MIN( NPG_Max, NTotal-Disp );
 
-//       (1-a) prepare the primitive and passive variables
-//             note that the data are prepared in order of density, Passive, velx, vely, velz, and pressure
-         Prepare_PatchData( lv, Time[lv], OMP_Fluid, NULL,
-                            NGhost, NPG, PID0_List+Disp, TVarCC, _NONE,
-                            OPT__FLU_INT_SCHEME, INT_NONE, UNIT_PATCH, NSIDE_26, false,
+//       (1) prepare the data
+//           --> prepare all fields to ensure monotonicity
+         Prepare_PatchData( lv, Time[lv], OMP_Fluid, OMP_Mag,
+                            SHK_GHOST_SIZE, NPG, PID0_List+Disp, _TOTAL, _MAG,
+                            OPT__FLU_INT_SCHEME, OPT__MAG_INT_SCHEME, UNIT_PATCH, NSIDE_26, false,
                             OPT__BC_FLU, BC_POT_NONE, -1.0, -1.0, -1.0, -1.0, false );
-
 
 #        pragma omp parallel for schedule( runtime )
          for (int PID_IDX=0; PID_IDX<8*NPG; PID_IDX++)
@@ -591,41 +797,66 @@ void Detect_Shock()
 
             if ( amr->patch[0][lv][PID]->son != -1 )  continue;
 
-            real (*Fluid   )[PS1P2][PS1P2][PS1P2] = ( real(*)[PS1P2][PS1P2][PS1P2] ) ( OMP_Fluid    + PID_IDX*Stride2 );
-            real (*Pres_Min)       [PS1P2][PS1P2] = ( real(*)       [PS1P2][PS1P2] ) ( OMP_Pres_Min + PID_IDX*Stride1 );
-            real (*Cs_Min  )       [PS1P2][PS1P2] = ( real(*)       [PS1P2][PS1P2] ) ( OMP_Cs_Min   + PID_IDX*Stride1 );
 
-//          (1-b) compute the sound speed and store in the density field
-            for (int k=0; k<PS1P2; k++)  {
-            for (int j=0; j<PS1P2; j++)  {
-            for (int i=0; i<PS1P2; i++)  {
+            real (*Fluid   ) [SHK_NXT][SHK_NXT][SHK_NXT] = ( real(*) [SHK_NXT][SHK_NXT][SHK_NXT] ) ( OMP_Fluid    + PID_IDX*Stride2 );
+            real (*Pres_Min)          [SHK_NXT][SHK_NXT] = ( real(*)          [SHK_NXT][SHK_NXT] ) ( OMP_Pres_Min + PID_IDX*Stride1 );
+            real (*Cs_Min  )          [SHK_NXT][SHK_NXT] = ( real(*)          [SHK_NXT][SHK_NXT] ) ( OMP_Cs_Min   + PID_IDX*Stride1 );
+#           ifdef MHD
+            real (*Mag     )[SHK_NXT_P1*SHK_NXT*SHK_NXT] = ( real(*)[SHK_NXT_P1*SHK_NXT*SHK_NXT] ) ( OMP_Mag      + PID_IDX*Stride3 );
+#           endif
 
-               real Passive[NCOMP_PASSIVE];
-               real Dens = Fluid[DENS][k][j][i];
-               real Pres = Fluid[PRES][k][j][i];
 
-               for (int v=0; v<NCOMP_PASSIVE; v++)   Passive[v] = Fluid[v+1][k][j][i];
+//          (2-a) compute the pressure and sound speed
+//                --> the sound speed and pressure are stored in the density and energy fields, respectively
+            for (int k=0; k<SHK_NXT; k++)  {
+            for (int j=0; j<SHK_NXT; j++)  {
+            for (int i=0; i<SHK_NXT; i++)  {
 
-               const real CSqr = EoS_DensPres2CSqr_CPUPtr( Dens, Pres, Passive,
+               real FluidForEoS[NCOMP_TOTAL];
+
+               for (int v=0; v<NCOMP_TOTAL; v++)   FluidForEoS[v] = Fluid[v][k][j][i];
+
+#              ifdef MHD
+               real B[NCOMP_MAG];
+               MHD_GetCellCenteredBField( B, Mag[MAGX], Mag[MAGY], Mag[MAGZ],
+                                          SHK_NXT, SHK_NXT, SHK_NXT, i, j, k );
+
+               const real Emag = 0.5*( SQR(B[MAGX]) + SQR(B[MAGY]) + SQR(B[MAGZ]) );
+#              else
+               const real Emag = NULL_REAL;
+#              endif
+
+               const real Pres = Hydro_Con2Pres( FluidForEoS[DENS], FluidForEoS[MOMX], FluidForEoS[MOMY],
+                                                 FluidForEoS[MOMZ], FluidForEoS[ENGY], FluidForEoS+NCOMP_FLUID,
+                                                 (MIN_PRES>=(real)0.0), MIN_PRES, PassiveFloorMask, Emag,
+                                                 EoS_DensEint2Pres_CPUPtr, EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
+                                                 EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table, NULL );
+
+               const real CSqr = EoS_DensPres2CSqr_CPUPtr( FluidForEoS[DENS], Pres, FluidForEoS+NCOMP_FLUID,
                                                            EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
 
-               Fluid[DENS][k][j][i] = SQRT( CSqr );
+//             store pressure and sound speed, and convert momentum to velocity
+               Fluid[DENS][k][j][i]  = SQRT( CSqr );
+               Fluid[MOMX][k][j][i] /= FluidForEoS[DENS];
+               Fluid[MOMY][k][j][i] /= FluidForEoS[DENS];
+               Fluid[MOMZ][k][j][i] /= FluidForEoS[DENS];
+               Fluid[ENGY][k][j][i]  = Pres;
 
             }}} // i, j, k
 
 
-//          (2) use a naive method to find the minimum of pressure and sound speed in the local 3x3 subarray
-            for (int k=NGhost; k<PS1+NGhost; k++)  {
-            for (int j=NGhost; j<PS1+NGhost; j++)  {
-            for (int i=NGhost; i<PS1+NGhost; i++)  {
+//          (2-b) use a naive method to find the minimum of pressure and sound speed in the local 3x3 subarray
+            for (int k=SHK_GHOST_SIZE; k<PS1+SHK_GHOST_SIZE; k++)  {
+            for (int j=SHK_GHOST_SIZE; j<PS1+SHK_GHOST_SIZE; j++)  {
+            for (int i=SHK_GHOST_SIZE; i<PS1+SHK_GHOST_SIZE; i++)  {
 
                real Pres_Min_Loc = HUGE_NUMBER;
                real Cs_Min_Loc   = HUGE_NUMBER;
 
-               for (int kk=k-NGhost; kk<=k+NGhost; kk++)  {
-               for (int jj=j-NGhost; jj<=j+NGhost; jj++)  {
-               for (int ii=i-NGhost; ii<=i+NGhost; ii++)  {
-                  Pres_Min_Loc = FMIN( Pres_Min_Loc, Fluid[PRES][kk][jj][ii] );
+               for (int kk=k-SHK_GHOST_SIZE; kk<=k+SHK_GHOST_SIZE; kk++)  {
+               for (int jj=j-SHK_GHOST_SIZE; jj<=j+SHK_GHOST_SIZE; jj++)  {
+               for (int ii=i-SHK_GHOST_SIZE; ii<=i+SHK_GHOST_SIZE; ii++)  {
+                  Pres_Min_Loc = FMIN( Pres_Min_Loc, Fluid[ENGY][kk][jj][ii] );
                   Cs_Min_Loc   = FMIN( Cs_Min_Loc,   Fluid[DENS][kk][jj][ii] );
                }}}
 
@@ -635,9 +866,9 @@ void Detect_Shock()
             }}} // i, j, k
 
 
-            for (int k=0; k<PS1; k++)  {  const double z = amr->patch[0][lv][PID]->EdgeL[2] + (k+0.5)*dh; const int kk = k+NGhost;
-            for (int j=0; j<PS1; j++)  {  const double y = amr->patch[0][lv][PID]->EdgeL[1] + (j+0.5)*dh; const int jj = j+NGhost;
-            for (int i=0; i<PS1; i++)  {  const double x = amr->patch[0][lv][PID]->EdgeL[0] + (i+0.5)*dh; const int ii = i+NGhost;
+            for (int k=0; k<PS1; k++)  {  const double z = amr->patch[0][lv][PID]->EdgeL[2] + (k+0.5)*dh; const int kk = k+SHK_GHOST_SIZE;
+            for (int j=0; j<PS1; j++)  {  const double y = amr->patch[0][lv][PID]->EdgeL[1] + (j+0.5)*dh; const int jj = j+SHK_GHOST_SIZE;
+            for (int i=0; i<PS1; i++)  {  const double x = amr->patch[0][lv][PID]->EdgeL[0] + (i+0.5)*dh; const int ii = i+SHK_GHOST_SIZE;
 
                const double dx = x - Center[0];
                const double dy = y - Center[1];
@@ -645,23 +876,25 @@ void Detect_Shock()
                const double r  = sqrt(  SQR( dx ) + SQR( dy ) + SQR( dz )  );
 
 //             (3) evaluate the undivided gradient of pressure and the undivided divergence of velocity
-               real GradP = (real)0.5 * (   FABS( Fluid[PRES][kk+1][jj  ][ii  ] - Fluid[PRES][kk-1][jj  ][ii  ] )
-                                          + FABS( Fluid[PRES][kk  ][jj+1][ii  ] - Fluid[PRES][kk  ][jj-1][ii  ] )
-                                          + FABS( Fluid[PRES][kk  ][jj  ][ii+1] - Fluid[PRES][kk  ][jj  ][ii-1] )  );
+               real GradP = (real)0.5 * (   FABS( Fluid[ENGY][kk+1][jj  ][ii  ] - Fluid[ENGY][kk-1][jj  ][ii  ] )
+                                          + FABS( Fluid[ENGY][kk  ][jj+1][ii  ] - Fluid[ENGY][kk  ][jj-1][ii  ] )
+                                          + FABS( Fluid[ENGY][kk  ][jj  ][ii+1] - Fluid[ENGY][kk  ][jj  ][ii-1] )  );
 
-               real DivV  = (real)0.5 * (       ( Fluid[VELZ][kk+1][jj  ][ii  ] - Fluid[VELZ][kk-1][jj  ][ii  ] )
-                                          +     ( Fluid[VELY][kk  ][jj+1][ii  ] - Fluid[VELY][kk  ][jj-1][ii  ] )
-                                          +     ( Fluid[VELX][kk  ][jj  ][ii+1] - Fluid[VELX][kk  ][jj  ][ii-1] )  );
+               real DivV  = (real)0.5 * (       ( Fluid[MOMZ][kk+1][jj  ][ii  ] - Fluid[MOMZ][kk-1][jj  ][ii  ] )
+                                          +     ( Fluid[MOMY][kk  ][jj+1][ii  ] - Fluid[MOMY][kk  ][jj-1][ii  ] )
+                                          +     ( Fluid[MOMX][kk  ][jj  ][ii+1] - Fluid[MOMX][kk  ][jj  ][ii-1] )  );
 
 //             (4) examine the criteria for detecting strong shock
                if (  ( GradP >=  CCSN_Shock_ThresFac_Pres * Pres_Min[kk][jj][ii] )  &&
                      ( DivV  <= -CCSN_Shock_ThresFac_Vel  * Cs_Min  [kk][jj][ii] )      )
                {
-                  OMP_Shock_Min   [TID]  = fmin( r, OMP_Shock_Min[TID] );
-                  OMP_Shock_Max   [TID]  = fmax( r, OMP_Shock_Max[TID] );
-                  OMP_Shock_Ave   [TID] += r * Weight;
-                  OMP_Shock_Weight[TID] += Weight;
-                  OMP_Shock_Found [TID]  = true;
+                  OMP_Shock_Min        [TID]  = fmin( r, OMP_Shock_Min[TID] );
+                  OMP_Shock_Max        [TID]  = fmax( r, OMP_Shock_Max[TID] );
+                  OMP_Shock_Ave_V      [TID] += r * dv;
+                  OMP_Shock_Ave_Vinv   [TID] += r * _dv;
+                  OMP_Shock_Weight_V   [TID] += dv;
+                  OMP_Shock_Weight_Vinv[TID] += _dv;
+                  OMP_Shock_Found      [TID]  = true;
                }
 
             }}} // i,j,k
@@ -676,35 +909,44 @@ void Detect_Shock()
    delete [] OMP_Fluid;
    delete [] OMP_Pres_Min;
    delete [] OMP_Cs_Min;
+#  ifdef MHD
+   delete [] OMP_Mag;
+#  endif
 
 
 // collect data over all OpenMP threads
    for (int t=0; t<NT; t++)
    {
-      Shock_Min     = fmin( Shock_Min, OMP_Shock_Min[t] );
-      Shock_Max     = fmax( Shock_Max, OMP_Shock_Max[t] );
-      Shock_Ave    += OMP_Shock_Ave[t];
-      Shock_Weight += OMP_Shock_Weight[t];
-      Shock_Found  |= OMP_Shock_Found[t];
+      Shock_Min          = fmin( Shock_Min, OMP_Shock_Min[t] );
+      Shock_Max          = fmax( Shock_Max, OMP_Shock_Max[t] );
+      Shock_Ave_V       += OMP_Shock_Ave_V      [t];
+      Shock_Ave_Vinv    += OMP_Shock_Ave_Vinv   [t];
+      Shock_Weight_V    += OMP_Shock_Weight_V   [t];
+      Shock_Weight_Vinv += OMP_Shock_Weight_Vinv[t];
+      Shock_Found       |= OMP_Shock_Found      [t];
    }
 
 
 // collect data from all ranks (in-place reduction)
 #  ifndef SERIAL
-   MPI_Allreduce( MPI_IN_PLACE, &Shock_Min,    1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD );
-   MPI_Allreduce( MPI_IN_PLACE, &Shock_Max,    1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD );
-   MPI_Allreduce( MPI_IN_PLACE, &Shock_Ave,    1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
-   MPI_Allreduce( MPI_IN_PLACE, &Shock_Weight, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
-   MPI_Allreduce( MPI_IN_PLACE, &Shock_Found,  1, MPI_INT,    MPI_BOR, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Min,         1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Max,         1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Ave_V,       1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Ave_Vinv,    1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Weight_V,    1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Weight_Vinv, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD );
+   MPI_Allreduce( MPI_IN_PLACE, &Shock_Found,       1, MPI_INT,    MPI_BOR, MPI_COMM_WORLD );
 #  endif // ifndef SERIAL
 
 
 // update the shock radius
-   CCSN_Rsh_Min = ( Shock_Found ) ? Shock_Min                : 0.0;
-   CCSN_Rsh_Max = ( Shock_Found ) ? Shock_Max                : 0.0;
-   CCSN_Rsh_Ave = ( Shock_Found ) ? Shock_Ave / Shock_Weight : 0.0;
+   CCSN_Rsh_Min      = ( Shock_Found ) ? Shock_Min                          : 0.0;
+   CCSN_Rsh_Max      = ( Shock_Found ) ? Shock_Max                          : 0.0;
+   CCSN_Rsh_Ave_V    = ( Shock_Found ) ? Shock_Ave_V / Shock_Weight_V       : 0.0;
+   CCSN_Rsh_Ave_Vinv = ( Shock_Found ) ? Shock_Ave_Vinv / Shock_Weight_Vinv : 0.0;
+   CCSN_Rsh_Ave      = ( CCSN_Shock_Weight == 1 ) ? CCSN_Rsh_Ave_V : CCSN_Rsh_Ave_Vinv;
 
-} // FUNCTION : Detect_Shock()
+} // FUNCTION : Compute_ShockRadius()
 
 
 
