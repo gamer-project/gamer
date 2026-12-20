@@ -66,4 +66,5 @@ Note:
       - Currently only case 1 provides the reference solutions
       - The reference solutions from FLASH code:
         ReferenceSolution/Nuclear/CCSN_Hydro/flash_n* (* is the number of cells in x-direction)
-      - Plotting scripts: plot__hydro_dens_nuclear.gpt
+      - Plotting scripts: plot_hydro_nuclear.py
+ 
