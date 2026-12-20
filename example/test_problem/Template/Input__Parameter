@@ -52,6 +52,7 @@ TESTPROB_ID                   0           # test problem ID [0]
                                           #   24: HYDRO Grackle test (+SUPPORT_GRACKLE)
                                           #   25: HYDRO particle flag (+GRAVITY & PARTICLE)
                                           #   26: HYDRO star formation threshold (+GRAVITY & PARTICLE & STAR_FORMATION)
+                                          #   50: HYDRO CCSN (+GRAVITY & GREP & EOS_GAMMA/EOS_NUCLEAR) [+MHD]
                                           #  100: HYDRO CDM cosmological simulation (+GRAVITY & COMOVING & PARTICLE)
                                           #  101: HYDRO Zeldovich pancake collapse (+GRAVITY & COMOVING & PARTICLE)
                                           #  102: HYDRO Grackle comoving (+GRAVITY & COMOVING & GRACKLE )
@@ -211,6 +212,27 @@ OPT__LB_EXCHANGE_FATHER       1           # exchange all cells of all father pat
 
 # source terms
 SRC_DELEPTONIZATION           0           # deleptonization (for simulations of stellar core collapse) [0] ##HYDRO ONLY##
+SRC_DELEP_ENU                10.0         # deleptonization parameter E_nu in MeV [10.0] ##HYDRO ONLY##
+SRC_DELEP_RHO1                4.9316595742e7  # deleptonization parameter rho_1 in g/cm^3 [3.0e7 ] ##HYDRO ONLY##
+SRC_DELEP_RHO2                1.5882185396e13 # deleptonization parameter rho_2 in g/cm^3 [2.0e13] ##HYDRO ONLY##
+SRC_DELEP_YE1                 0.5             # deleptonization parameter Ye_1 [0.5  ] ##HYDRO ONLY##
+SRC_DELEP_YE2                 0.265508866     # deleptonization parameter Ye_2 [0.278] ##HYDRO ONLY##
+SRC_DELEP_YEC                 0.0601082693    # deleptonization parameter Ye_c [0.035] ##HYDRO ONLY##
+SRC_LIGHTBULB                 0           # lightbulb scheme for neutrino heating and cooling [0] ##HYDRO ONLY##
+SRC_LIGHTBULB_LNUE            4.0e52      # electron neutrino luminosity in erg/s [1e52] ##HYDRO ONLY##
+SRC_LIGHTBULB_TNUE            4.0         # electron neutrino temperature in MeV [4.0] ##HYDRO ONLY##
+SRC_LEAKAGE                   0           # multiflavour neutrino leakage scheme [0]
+SRC_LEAKAGE_NRADIUS           768         # number of bin in the radial    direction [768]
+SRC_LEAKAGE_NTHETA            1           # number of ray in the polar     direction [1]
+SRC_LEAKAGE_NPHI              1           # number of ray in the azimuthal direction [1]
+                                          # (must be 1 or a multiple of 2)
+SRC_LEAKAGE_BINSIZE_RADIUS    1.0e5       # bin size of linear bins in radius in cm [1.0e5]
+SRC_LEAKAGE_RADIUSMAX         3.0e8       # maximum radius in cm [3.0e8]
+SRC_LEAKAGE_RADIUSMIN_LOG     3.0e7       # minimum radius of logarithmic bins in cm [3.0e7]
+SRC_LEAKAGE_NUHEAT            1           # include a parameterized neutrino heating scheme [1]
+SRC_LEAKAGE_NUHEAT_FAC        1.0         # rescaling factor for the parameterized neutrino heating rate [1.0]
+SRC_LEAKAGE_OPT_TEMP          2           # temperature computation scheme [2]
+                                          # (1=individual cell, 2=binned data)
 SRC_EXACTCOOLING              0           # exact cooling scheme from Townsend (2009) [0] ##HYDRO and EXACT_COOLING ONLY##
 SRC_EC_TEF_N                  1501        # exact-cooling: number of points for lambda(T) sampling in LOG [1501]
 SRC_EC_DTCOEF                -1.0         # exact-cooling: safety factor of the cooling time-step (<0=off) [-1.0]
@@ -277,6 +299,9 @@ GAMMA                         1.666666667 # ratio of specific heats (i.e., adiab
 MOLECULAR_WEIGHT              0.6         # mean molecular weight [0.6]
 MU_NORM                      -1.0         # normalization of MOLECULAR_WEIGHT (<0=m_H, 0=amu, >0=input manually) [-1.0]
 ISO_TEMP                      1.0e4       # isothermal temperature in kelvin ##EOS_ISOTHERMAL ONLY##
+NUC_TABLE                     LS220_eps.h5   # nuclear EoS table ##EOS_NUCLEAR ONLY##
+NUC_INT_SCHEME_MAIN           1           # interpolation scheme for nuclear EoS table (1=linear, 2=cubic) [1] ##EOS_NUCLEAR ONLY##
+NUC_INT_SCHEME_AUX            1           # interpolation scheme for auxiliary   table (1=linear, 2=cubic) [1] ##EOS_NUCLEAR ONLY##
 MINMOD_COEFF                  1.5         # coefficient of the generalized MinMod limiter (1.0~2.0) [1.5]
 MINMOD_MAX_ITER               0           # maximum number of iterations to reduce MINMOD_COEFF when data reconstruction fails (0=off) [0]
 OPT__LR_LIMITER              -1           # slope limiter of data reconstruction in the MHM/MHM_RP/CTU schemes:
@@ -341,11 +366,13 @@ MG_NPOST_SMOOTH              -1           # number of post-smoothing steps in mu
 MG_TOLERATED_ERROR           -1.0         # maximum tolerated error in multigrid (<0=auto) [-1.0]
 POT_GPU_NPGROUP              -1           # number of patch groups sent into the CPU/GPU Poisson solver (<=0=auto) [-1]
 OPT__GRA_P5_GRADIENT          0           # 5-points gradient in the Gravity solver (must have GRA/USG_GHOST_SIZE_G>=2) [0]
+OPT__GRAVITY_EXTRA_MASS       0           # add extra mass source when computing gravity [0]
 OPT__SELF_GRAVITY             1           # add self-gravity [1]
 OPT__EXT_ACC                  0           # add external acceleration (0=off, 1=function, 2=table) [0] ##HYDRO ONLY##
                                           # --> 2 (table) is not supported yet
-OPT__EXT_POT                  0           # add external potential    (0=off, 1=function, 2=table) [0]
-                                          # --> for 2 (table), edit the corresponding parameters below too
+OPT__EXT_POT                  0           # add external potential    (0=off, 1=function, 2=table, 3=GREP) [0]
+                                          # --> for 3 (GREP), one must also enable GREP in the Makefile
+                                          # --> for 2/3 (table/GREP), edit the corresponding parameters below too
 
 # tabular external potential
 EXT_POT_TABLE_NAME            ExtPotTable # external potential table: filename
@@ -360,7 +387,21 @@ EXT_POT_TABLE_EDGEL_Y         0.0         # external potential table: starting y
 EXT_POT_TABLE_EDGEL_Z         0.0         # external potential table: starting z coordinates
 EXT_POT_TABLE_FLOAT8         -1           # external potential table: double precision (<0=auto -> FLOAT8, 0=off, 1=on) [-1]
                                           # --> not supported yet; use -1 for now
-OPT__GRAVITY_EXTRA_MASS       0           # add extra mass source when computing gravity [0]
+
+# GREP
+GREP_CENTER_METHOD            3           # center of the GREP profile                                   [3]
+                                          # (1=box center, 2=density maximum, 3=potential minimum, 4=CoM)
+GREP_MAXITER                  1000        # number of iterations for constructing mass_TOV and Gamma_TOV [1000]
+GREP_LOGBIN                   1           # log/linear bins                                              [true]
+                                          # (true=logarithmic, false=linear)
+GREP_LOGBINRATIO              1.0025      # ratio of adjacent log bins                                   [1.25]
+GREP_MAXRADIUS               -1.0         # maximum radius in the radial profile                         [-1.0]
+                                          # (<=0=sqrt(3.0)*BOX_SIZE)
+GREP_MINBINSIZE              -1.0         # minimum bin size                                             [-1.0]
+                                          # (<=0=amr->dh[MAX_LEVEL])
+GREP_OPT_FIXUP                1           # correct the profiles after grid allocation/deallocation      [1]
+GREP_OPT_PRES                 2           # pressure computation scheme                                  [2]
+                                          # (1=individual cell, 2=binned data)
 
 
 # initialization
