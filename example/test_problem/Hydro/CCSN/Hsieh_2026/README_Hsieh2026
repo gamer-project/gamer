@@ -1,0 +1,79 @@
+# Reproducing CCSN Simulations in [Hsieh+ 2026](https://scixplorer.org/abs/2026ApJ..1012..143H/abstract)
+
+## Overview
+
+This demo provides the setup and instructions to reproduce the B11R10VL model in [Hsieh+ 2026](https://scixplorer.org/abs/2026ApJ..1012..143H/abstract).
+
+Note that GAMER is under continuous development. Therefore, results obtained using the latest version may differ from those reported in the paper.
+
+For general usage instructions, refer to the [official documentation](https://github.com/gamer-project/gamer/wiki).
+
+
+## Compilation
+
+1. Use the shell script `generate_make.sh` to generate the `Makefile`:
+~~~ bash
+sh generate_make.sh --machine=YOUR_CONFIG
+~~~
+
+2. Compile the code:
+~~~ bash
+make clean
+make -j
+~~~
+
+
+## Running the simulation
+
+1. Copy the `Input_*` files to the simulation directory
+
+2. In `Input__Parameter`, set `NUC_TABLE` to the path of the LS220 nuclear EoS table.
+    - The LS220 nuclear EoS table is available from [https://stellarcollapse.org/equationofstate.html](https://stellarcollapse.org/equationofstate.html)
+    - Alternatively, use the following commands to download it:
+~~~ bash
+SRC=https://stellarcollapse.org/EOS/
+FILE=LS220_234r_136t_50y_analmu_20091212_SVNr26.h5.bz2
+curl $SRC/$FILE -o $FILE
+bzip2 -d $FILE
+~~~
+
+3. Start the simulation by executing `./gamer` or submitting a job using a queue script (examples are provided in `example/queue`)
+
+4. Restarting from a snapshot:
+    - See the [official documentation](https://github.com/gamer-project/gamer/wiki/Running-the-Code#restarting-from-a-snapshot)
+    - When restarting from a postbounce snapshot, set `SRC_DELEPTONIZATION = 0` and `SRC_LEAKAGE = 1` in `Input__Parameter`
+
+
+### Troubleshooting
+
+- Insufficient GPU resources for kernel launch
+    - Description:
+~~~
+CUDA ERROR : too many resources requested for launch !!
+~~~
+    - Solution: Reduce `FLU_BLOCK_SIZE_X` in `include/CUFLU.h` for the target GPU architecture, then recompile GAMER
+
+- Insufficient GPU memory even with GPU_NSTREAM = 1
+    - Description:
+~~~
+ERROR : CUDA out of memory even with GPU_NSTREAM = 1
+        --> Try reducing *_GPU_NPGROUP in Input__Parameter manually (or set to -1) !!
+~~~
+    - Possible solutions:
+        - Reduce the number of processes per GPU
+        - Manually reduce `*_GPU_NPGROUP` in `Input__Parameter`
+        - Decrease the resolution of the leakage rays
+
+
+## Visualization
+
+The Python scripts in the `python_script` directory can be used to generate visualizations of selected quantities in the paper:
+
+1. Shock evolution (upper-left panels in Figures 1 and 7):
+    - Modify `plot_rsh_ccsn.py`
+2. 2D distribution of selected fields (Figures 1, 5, 10, and 11):
+    - Modify `plot_slice.py`
+3. Spherically/azimuthally averaged profile (Figures 6 and 8):
+    - Modify `plot_profile.py`
+4. GW strains, spectrograms, and ASD (Figures 13, 14, 16, and 17):
+    - Modify `plot_gw.py`

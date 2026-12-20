@@ -144,7 +144,7 @@ and is generally not recommended.
 * #### `PAR_TR_VEL_CORR` &ensp; (0=off, 1=on) &ensp; [0]
     * **Description:**
 Correct tracer particle velocities in regions of discontinuous flow.
-See Section 2.2 and Equation 1 of 
+See Section 2.2 and Equation 1 of
 [Wittor et al. (2016) MNRAS, 464, 4](https://ui.adsabs.harvard.edu/abs/2017MNRAS.464.4448W).
     * **Restriction:**
 Only applicable when adopting [PAR_INTERP](#PAR_INTERP)=2/3.

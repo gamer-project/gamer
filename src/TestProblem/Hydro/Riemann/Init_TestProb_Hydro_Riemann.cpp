@@ -22,7 +22,11 @@ const Riemann_t
   ,SRHD_UR        = 10
   ,SRHD_MIXED     = 11
 #endif
-  ,USER_DEFINED   = 12
+#if ( EOS == EOS_NUCLEAR )
+  ,NUCLEAR1       = 12
+  ,NUCLEAR2       = 13
+#endif
+  ,USER_DEFINED   = 14
   ;
 
 static Riemann_t Riemann_Prob;         // target Riemann problem
@@ -49,6 +53,10 @@ static double    Riemann_MagL_T1;      // left-state transverse B field 1
 static double    Riemann_MagL_T2;      // left-state transverse B field 2
 static double    Riemann_MagR_T1;      // right-state transverse B field 1
 static double    Riemann_MagR_T2;      // right-state transverse B field 2
+#endif
+#if ( EOS == EOS_NUCLEAR )
+static double    Riemann_YeL;          // left-state  electron fraction
+static double    Riemann_YeR;          // right-state electron fraction
 #endif
 // =======================================================================================
 
@@ -131,7 +139,7 @@ void LoadInputTestProb( const LoadParaMode_t load_mode, ReadPara_t *ReadPara, HD
 // ************************************************************************************************************************
 // LOAD_PARA( load_mode, "KEY_IN_THE_FILE",   &VARIABLE,               DEFAULT,      MIN,              MAX               );
 // ************************************************************************************************************************
-   LOAD_PARA( load_mode, "Riemann_Prob",      &Riemann_Prob,          -1,            0,                12                );
+   LOAD_PARA( load_mode, "Riemann_Prob",      &Riemann_Prob,          -1,            0,                14                );
    LOAD_PARA( load_mode, "Riemann_LR",        &Riemann_LR,             1,            NoMin_int,        NoMax_int         );
    LOAD_PARA( load_mode, "Riemann_XYZ",       &Riemann_XYZ,            0,            0,                2                 );
    LOAD_PARA( load_mode, "Riemann_RhoL",      &Riemann_RhoL,           __DBL_MAX__,  __DBL_MIN__,      __DBL_MAX__       );
@@ -192,6 +200,10 @@ void SetParameter()
    delete ReadPara;
 
 // (1-2) set the default values
+#  ifdef MHD
+   const double Gauss2CodeB = Const_Gauss/UNIT_B;
+#  endif
+
    if ( Riemann_Pos   == NoDef_double )   Riemann_Pos   = amr->BoxCenter[Riemann_XYZ];
    if ( Riemann_Width == NoDef_double )   Riemann_Width = 1.0e-10/UNIT_L;  // mimic a step function
 
@@ -305,6 +317,34 @@ void SetParameter()
                             break;
 #     endif // #ifdef SRHD
 
+#     if ( EOS == EOS_NUCLEAR )
+      case NUCLEAR1       : Riemann_RhoL = 4.0e14/UNIT_D;  Riemann_VelL = 0.0/UNIT_V;  Riemann_PreL = 2.504797e+34/UNIT_P;  Riemann_VelL_T1 = 0.0/UNIT_V;  Riemann_VelL_T2 = 0.0/UNIT_V;
+                            Riemann_RhoR = 1.0e8 /UNIT_D;  Riemann_VelR = 0.0/UNIT_V;  Riemann_PreR = 5.838680e+27/UNIT_P;  Riemann_VelR_T1 = 0.0/UNIT_V;  Riemann_VelR_T2 = 0.0/UNIT_V;
+                            Riemann_YeL  = 0.15;
+                            Riemann_YeR  = 0.45;
+                            Riemann_EndT = 1.0e-4/UNIT_T;
+#                           ifdef MHD
+                            Riemann_MagL_T1 = +5.0e14*Gauss2CodeB;  Riemann_MagL_T2 = 0.0*Gauss2CodeB;
+                            Riemann_MagR_T1 = -5.0e14*Gauss2CodeB;  Riemann_MagR_T2 = 0.0*Gauss2CodeB;
+                            Riemann_Mag     =  1.0e15*Gauss2CodeB;
+#                           endif
+                            sprintf( Riemann_Name, "nuclear EoS case 1" );
+                            break;
+
+      case NUCLEAR2       : Riemann_RhoL = 5.0e9/UNIT_D;  Riemann_VelL = 0.0/UNIT_V;  Riemann_PreL = 6.448892e+28/UNIT_P;  Riemann_VelL_T1 = 0.0/UNIT_V;  Riemann_VelL_T2 = 0.0/UNIT_V;
+                            Riemann_RhoR = 7.0e7/UNIT_D;  Riemann_VelR = 0.0/UNIT_V;  Riemann_PreR = 2.294131e+25/UNIT_P;  Riemann_VelR_T1 = 0.0/UNIT_V;  Riemann_VelR_T2 = 0.0/UNIT_V;
+                            Riemann_YeL  = 0.25;
+                            Riemann_YeR  = 0.45;
+                            Riemann_EndT = 5.0e-4/UNIT_T;
+#                           ifdef MHD
+                            Riemann_MagL_T1 = +1.0e15*Gauss2CodeB;  Riemann_MagL_T2 = 0.0*Gauss2CodeB;
+                            Riemann_MagR_T1 = -1.0e15*Gauss2CodeB;  Riemann_MagR_T2 = 0.0*Gauss2CodeB;
+                            Riemann_Mag     =  7.5e14*Gauss2CodeB;
+#                           endif
+                            sprintf( Riemann_Name, "nuclear EoS case 2" );
+                            break;
+#     endif
+
       case USER_DEFINED   : sprintf( Riemann_Name, "user-defined" );
                             break;
 
@@ -316,6 +356,9 @@ void SetParameter()
 
 #  ifdef MHD
    if (  (int)Riemann_Prob != RJ2A  &&  (int)Riemann_Prob != TORRILHON  &&  (int)Riemann_Prob != BRIO_WU  )
+#  if ( EOS == EOS_NUCLEAR )
+   if (  (int)Riemann_Prob != NUCLEAR1  &&  (int)Riemann_Prob != NUCLEAR2  )
+#  endif
       Aux_Message( stderr, "WARNING : B field is zero in the %s Riemann problem (Riemann_Prob = %d) !!\n",
                    Riemann_Name, Riemann_Prob );
 #  endif
@@ -440,12 +483,22 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
    const double aVT2 = 0.5*( Riemann_VelR_T2 + Riemann_VelL_T2 );
    const double dPre = 0.5*( Riemann_PreR    - Riemann_PreL    );
    const double aPre = 0.5*( Riemann_PreR    + Riemann_PreL    );
+#  if ( EOS == EOS_NUCLEAR )
+   const double dYe  = 0.5*( Riemann_YeR     - Riemann_YeL     );
+   const double aYe  = 0.5*( Riemann_YeR     + Riemann_YeL     );
+#  endif
 
    Prim[ DENS      ] = (real)(aRho + dRho*Tanh);
    Prim[ MomIdx[0] ] = (real)(aVel + dVel*Tanh);
    Prim[ MomIdx[1] ] = (real)(aVT1 + dVT1*Tanh);
    Prim[ MomIdx[2] ] = (real)(aVT2 + dVT2*Tanh);
    Prim[ ENGY      ] = (real)(aPre + dPre*Tanh); // pressure
+#  ifdef YE
+   Prim[ YE        ] = (real)(aYe  + dYe *Tanh );
+#  endif
+#  ifdef TEMP_IG
+   Prim[ TEMP_IG   ] = -1.0; // use the default temperature guess of 1 MeV in the Nuclear EoS; it will later be overwritten by EoS_DensEint2Temp_CPUPtr()
+#  endif
 
 #  ifdef SRHD
    Hydro_Pri2Con( Prim, fluid, NULL_BOOL, NULL_INT, NULL, NULL,
@@ -459,13 +512,23 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
    fluid[ MomIdx[1] ] = Prim[ MomIdx[1] ]*fluid[DENS];
    fluid[ MomIdx[2] ] = Prim[ MomIdx[2] ]*fluid[DENS];
    Pres               = Prim[ ENGY      ];
+#  ifdef YE
+   fluid[ YE        ] = Prim[ YE        ]*fluid[DENS];
+#  endif
+#  ifdef TEMP_IG
+   fluid[ TEMP_IG   ] = Prim[ TEMP_IG   ];
+#  endif
 
 // compute and store the total gas energy
    Eint = EoS_DensPres2Eint_CPUPtr( fluid[DENS], Pres, fluid+NCOMP_FLUID,
                                     EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
 
 // do NOT include magnetic energy here
-   fluid[ENGY] = Hydro_ConEint2Etot( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], Eint, 0.0 );
+   fluid[ ENGY      ] = Hydro_ConEint2Etot( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], Eint, 0.0 );
+#  ifdef TEMP_IG
+   fluid[ TEMP_IG   ] = EoS_DensEint2Temp_CPUPtr( fluid[DENS], Eint, fluid+NCOMP_FLUID,
+                                                  EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+#  endif
 #  endif // #ifdef SRHD ... else ...
 
    if ( Riemann_LR < 0 )
@@ -535,6 +598,50 @@ void SetBFieldIC( real magnetic[], const double x, const double y, const double 
 
 } // FUNCTION : SetBFieldIC
 #endif // #ifdef MHD
+
+
+
+#if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Flu_ResetByUser_Riemann
+// Description :  Function to reset the temperature initial guess
+//
+// Note        :  1. Invoked by "Flu_ResetByUser_API()" and "Model_Init_ByFunction_AssignData()" using the
+//                   function pointer "Flu_ResetByUser_Func_Ptr"
+//                2. This function will be invoked when constructing the initial condition
+//                    (by calling "Model_Init_ByFunction_AssignData()") and after each update
+//                    (by calling "Flu_ResetByUser_API()")
+//                3. Input "fluid" array stores the original values
+//                4. Even when DUAL_ENERGY is adopted, one does NOT need to set the dual-energy variable here
+//                   --> It will be set automatically in "Flu_ResetByUser_API()" and "Model_Init_ByFunction_AssignData()"
+//                5. Enabled by the runtime option "OPT__RESET_FLUID"
+//
+// Parameter   :  fluid    : Fluid array storing both the input (origial) and reset values
+//                           --> Including both active and passive variables
+//                Emag     : Magnetic energy (MHD only)
+//                x/y/z    : Target physical coordinates
+//                Time     : Target physical time
+//                dt       : Time interval to advance solution
+//                lv       : Target refinement level
+//                AuxArray : Auxiliary array
+//
+// Return      :  true  : This cell has been reset
+//                false : This cell has not been reset
+//-------------------------------------------------------------------------------------------------------
+int Flu_ResetByUser_Riemann( real fluid[], const double Emag, const double x, const double y, const double z, const double Time,
+                             const double dt, const int lv, double AuxArray[] )
+{
+
+   const bool CheckMinTemp_No = false;
+   fluid[TEMP_IG] = Hydro_Con2Temp( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], fluid[ENGY],
+                                    fluid+NCOMP_FLUID, CheckMinTemp_No, NULL_REAL, PassiveFloorMask, Emag,
+                                    EoS_DensEint2Temp_CPUPtr, EoS_GuessHTilde_CPUPtr,
+                                    EoS_HTilde2Temp_CPUPtr, EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+
+   return true;
+
+} // FUNCTION : Flu_ResetByUser_Riemann
+#endif // #if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
 #endif // #if ( MODEL == HYDRO )
 
 
@@ -571,6 +678,9 @@ void Init_TestProb_Hydro_Riemann()
 #  endif
 #  ifdef SUPPORT_HDF5
    Output_HDF5_InputTest_Ptr     = LoadInputTestProb;
+#  endif
+#  if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+   Flu_ResetByUser_Func_Ptr      = Flu_ResetByUser_Riemann;
 #  endif
 #  endif // #if ( MODEL == HYDRO )
 
