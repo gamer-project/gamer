@@ -658,9 +658,11 @@ void Detect_CoreBounce()
                Emag = MHD_GetCellCenteredBEnergyInPatch( lv, PID, i, j, k, amr->MagSg[lv] );
 #              endif
 
+#              ifndef SRHD
                Entr = Hydro_Con2Entr( u[DENS], u[MOMX], u[MOMY], u[MOMZ], u[ENGY], u+NCOMP_FLUID,
                                       false, NULL_REAL, PassiveFloorMask, Emag, EoS_DensEint2Entr_CPUPtr,
                                       EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+#              endif
 
                OMP_MaxEntr[TID] = FMAX( OMP_MaxEntr[TID], Entr );
 
