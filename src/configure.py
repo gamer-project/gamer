@@ -533,7 +533,7 @@ def load_arguments( sys_setting : SystemSetting ):
                          constraint={ "ISOTHERMAL":{"barotropic":True}, "COSMIC_RAY":{"cosmic_ray":True}, "TAUBMATHEWS":{"srhd":True}, "NUCLEAR":{"hdf5":True} },
                          help="Equation of state. Must be set when <--model=HYDRO>. "\
                               "Must enable <--barotropic> for ISOTHERMAL. "\
-                              "Must set <--hdf5=true>, <--nuc_table>, and <--nuc_solver> for NUCLEAR.\n"
+                              "Must enable <--hdf5> for NUCLEAR.\n"
                        )
 
     parser.add_argument( "--barotropic", type=str2bool, metavar="BOOLEAN", gamer_name="BAROTROPIC_EOS",
