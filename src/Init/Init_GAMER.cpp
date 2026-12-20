@@ -400,7 +400,7 @@ void Init_GAMER( int *argc, char ***argv )
       if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ...\n", "Initializing source-term fields" );
 
 #     if ( MODEL == HYDRO )
-//    disable source-term modules that take effects on active fields even dt=0.0
+//    disable source-term modules that take effects on active fields even with dt=0.0
       const bool Backup_Deleptonization = SrcTerms.Deleptonization;
 
       SrcTerms.Deleptonization = false;

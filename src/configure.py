@@ -654,7 +654,7 @@ def load_arguments( sys_setting : SystemSetting ):
                          default=False,
                          depend={"gravity":True},
                          constraint={ True:{"model":"HYDRO"} },
-                         help="Effective general-relativistic potential. Must set OPT__EXT_POT=3 in Input__Parameter.\n"
+                         help="General relativistic effective potential (GREP). Must set OPT__EXT_POT=3 in Input__Parameter.\n"
                        )
 
     # A.4 particle
