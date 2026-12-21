@@ -95,7 +95,7 @@ void Flu_FixUp_Restrict( const int FaLv, const int SonFluSg, const int FaFluSg, 
 #  else
    const bool ResMag  = false;
 #  endif
-   const int PS1_half = PS1 / 2;
+   const int  PS1_half = PS1 / 2;
 
 
 // determine the indices of fluid components to be restricted: TFluVarIdx = [0 ... NCOMP_TOTAL-1]
@@ -443,6 +443,47 @@ void Flu_FixUp_Restrict( const int FaLv, const int SonFluSg, const int FaFluSg, 
                                         amr->patch[FaFluSg][FaLv][FaPID]->fluid[ENGY][k][j][i],
                                         MIN_EINT, PassiveFloorMask, Emag );
 #        endif // #ifdef DUAL_ENERGY ... else ...
+
+//       fix temperature initial guess
+#        if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+         real Passive[NCOMP_PASSIVE];
+
+         for (int v=0; v<NCOMP_PASSIVE; v++)
+            Passive[v] = amr->patch[FaFluSg][FaLv][FaPID]->fluid[NCOMP_FLUID+v][k][j][i];
+
+         const bool CheckMinTemp_No = false;
+         amr->patch[FaFluSg][FaLv][FaPID]->fluid[TEMP_IG][k][j][i]
+            = Hydro_Con2Temp( amr->patch[FaFluSg][FaLv][FaPID]->fluid[DENS][k][j][i],
+                              amr->patch[FaFluSg][FaLv][FaPID]->fluid[MOMX][k][j][i],
+                              amr->patch[FaFluSg][FaLv][FaPID]->fluid[MOMY][k][j][i],
+                              amr->patch[FaFluSg][FaLv][FaPID]->fluid[MOMZ][k][j][i],
+                              amr->patch[FaFluSg][FaLv][FaPID]->fluid[ENGY][k][j][i],
+                              Passive,
+                              CheckMinTemp_No, NULL_REAL, PassiveFloorMask, Emag,
+                              EoS_DensEint2Temp_CPUPtr,
+                              EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
+                              EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+
+//       check output temperature initial guess
+#        ifdef GAMER_DEBUG
+         const real Temp_IG = amr->patch[FaFluSg][FaLv][FaPID]->fluid[TEMP_IG][k][j][i];
+
+         if (  Hydro_IsUnphysical_Single( Temp_IG, "output temperature initial guess",
+                                          (real)0.0, __FLT_MAX__, ERROR_INFO, UNPHY_VERBOSE )  )
+         {
+            Aux_Message( stderr, "Fluid: " );
+            for (int v=0; v<NCOMP_TOTAL; v++)   Aux_Message( stderr, " [%d]=%14.7e", v, amr->patch[FaFluSg][FaLv][FaPID]->fluid[v][k][j][i] );
+            Aux_Message( stderr, "\n" );
+
+#           ifdef MHD
+            Aux_Message( stderr, "Emag: %14.7e\n", Emag );
+#           endif
+
+            MPI_Exit();
+         }
+#        endif // #ifdef GAMER_DEBUG
+
+#        endif // #if ( EOS == EOS_NUCLEAR  &&  NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
       } // i,j,k
 #     endif // #if ( MODEL == HYDRO  &&  !defined SRHD )
 

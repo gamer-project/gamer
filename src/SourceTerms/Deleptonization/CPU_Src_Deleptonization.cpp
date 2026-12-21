@@ -1,6 +1,17 @@
+#include "NuclearEoS.h"
 #include "CUFLU.h"
 
 #if ( MODEL == HYDRO )
+
+
+#define SRC_AUX_DENS2CGS            0
+#define SRC_AUX_DELEP_ENU           1
+#define SRC_AUX_DELEP_RHO1          2
+#define SRC_AUX_DELEP_RHO2          3
+#define SRC_AUX_DELEP_YE1           4
+#define SRC_AUX_DELEP_YE2           5
+#define SRC_AUX_DELEP_YEC           6
+#define SRC_AUX_KELVIN2MEV          7
 
 
 
@@ -8,12 +19,10 @@
 #ifdef __CUDACC__
 
 #include "Global.h"
+#include "PhysicalConstant.h"
 #include "CUDA_CheckError.h"
 #include "CUFLU_Shared_FluUtility.cu"
 #include "CUDA_ConstMemory.h"
-
-extern real (*d_SrcDlepProf_Data)[SRC_DLEP_PROF_NBINMAX];
-extern real  *d_SrcDlepProf_Radius;
 
 #endif // #ifdef __CUDACC__
 
@@ -28,9 +37,13 @@ void Src_SetGPUFunc_Deleptonization( SrcFunc_t & );
 #endif
 void Src_SetConstMemory_Deleptonization( const double AuxArray_Flt[], const int AuxArray_Int[],
                                          double *&DevPtr_Flt, int *&DevPtr_Int );
-void Src_PassData2GPU_Deleptonization();
+void Src_End_Deleptonization();
 
 #endif
+
+GPU_DEVICE static
+real YeOfRhoFunc( const real Dens_CGS, const real Delep_Rho1, const real Delep_Rho2,
+                  const real Delep_Ye1, const real Delep_Ye2, const real Delep_Yec );
 
 
 
@@ -65,7 +78,7 @@ void Src_PassData2GPU_Deleptonization();
 // Description :  Set the auxiliary arrays AuxArray_Flt/Int[]
 //
 // Note        :  1. Invoked by Src_Init_Deleptonization()
-//                2. AuxArray_Flt/Int[] have the size of SRC_NAUX_DLEP defined in Macro.h (default = 5)
+//                2. AuxArray_Flt/Int[] have the size of SRC_NAUX_DLEP defined in Macro.h (default = 8)
 //                3. Add "#ifndef __CUDACC__" since this routine is only useful on CPU
 //
 // Parameter   :  AuxArray_Flt/Int : Floating-point/Integer arrays to be filled up
@@ -76,7 +89,14 @@ void Src_PassData2GPU_Deleptonization();
 void Src_SetAuxArray_Deleptonization( double AuxArray_Flt[], int AuxArray_Int[] )
 {
 
-// TBF
+   AuxArray_Flt[SRC_AUX_DENS2CGS   ] = UNIT_D;
+   AuxArray_Flt[SRC_AUX_DELEP_ENU  ] = SrcTerms.Dlep_Enu;
+   AuxArray_Flt[SRC_AUX_DELEP_RHO1 ] = SrcTerms.Dlep_Rho1;
+   AuxArray_Flt[SRC_AUX_DELEP_RHO2 ] = SrcTerms.Dlep_Rho2;
+   AuxArray_Flt[SRC_AUX_DELEP_YE1  ] = SrcTerms.Dlep_Ye1;
+   AuxArray_Flt[SRC_AUX_DELEP_YE2  ] = SrcTerms.Dlep_Ye2;
+   AuxArray_Flt[SRC_AUX_DELEP_YEC  ] = SrcTerms.Dlep_Yec;
+   AuxArray_Flt[SRC_AUX_KELVIN2MEV ] = Const_kB_eV*1.0e-6;
 
 } // FUNCTION : Src_SetAuxArray_Deleptonization
 #endif // #ifndef __CUDACC__
@@ -94,6 +114,7 @@ void Src_SetAuxArray_Deleptonization( double AuxArray_Flt[], int AuxArray_Int[] 
 // Note        :  1. Invoked by CPU/GPU_SrcSolver_IterateAllCells()
 //                2. See Src_SetAuxArray_Deleptonization() for the values stored in AuxArray_Flt/Int[]
 //                3. Shared by both CPU and GPU
+//                4. Ref: M. Liebendoerfer, 2005, ApJ, 603, 1042-1051 (arXiv: astro-ph/0504072)
 //
 // Parameter   :  fluid             : Fluid array storing both the input and updated values
 //                                    --> Including both active and passive variables
@@ -127,9 +148,163 @@ static void Src_Deleptonization( real fluid[], const real B[],
    if ( AuxArray_Int == NULL )   printf( "ERROR : AuxArray_Int == NULL in %s !!\n", __FUNCTION__ );
 #  endif
 
-// TBF
-// profiles are stored in SrcTerms->Dlep_Profile_DataDevPtr/Dlep_Profile_RadiusDevPtr/Dlep_Profile_NBin
-// --> see "include/SrcTerms.h"
+
+   const real Dens2CGS          = AuxArray_Flt[SRC_AUX_DENS2CGS   ];
+   const real Delep_Enu         = AuxArray_Flt[SRC_AUX_DELEP_ENU  ];
+   const real Delep_Rho1        = AuxArray_Flt[SRC_AUX_DELEP_RHO1 ];
+   const real Delep_Rho2        = AuxArray_Flt[SRC_AUX_DELEP_RHO2 ];
+   const real Delep_Ye1         = AuxArray_Flt[SRC_AUX_DELEP_YE1  ];
+   const real Delep_Ye2         = AuxArray_Flt[SRC_AUX_DELEP_YE2  ];
+   const real Delep_Yec         = AuxArray_Flt[SRC_AUX_DELEP_YEC  ];
+   const real Kelvin2MeV        = AuxArray_Flt[SRC_AUX_KELVIN2MEV ];
+
+   const real Delep_minDens_CGS = (real)1.0e6; // [g/cm^3]
+
+
+#  ifdef MHD
+   const real Emag       = (real)0.5*(  SQR( B[MAGX] ) + SQR( B[MAGY] ) + SQR( B[MAGZ] )  );
+#  else
+   const real Emag       = NULL_REAL;
+#  endif
+
+
+// for entropy updates
+   real Del_Ye   = NULL_REAL;
+   real Del_Entr = NULL_REAL;
+
+// output Ye
+   real Yout;
+
+
+// Deleptonization
+   const real Dens_Code = fluid[DENS];
+   const real Dens_CGS  = Dens_Code * Dens2CGS;
+#  ifdef __CUDACC__
+   const real Eint_Code = Hydro_Con2Eint( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], fluid[ENGY],
+                                          true, MinEint, PassiveFloor, Emag,
+                                          EoS->GuessHTilde_FuncPtr, EoS->HTilde2Temp_FuncPtr,
+                                          EoS->AuxArrayDevPtr_Flt, EoS->AuxArrayDevPtr_Int, EoS->Table );
+#  else
+   const real Eint_Code = Hydro_Con2Eint( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], fluid[ENGY],
+                                          true, MinEint, PassiveFloor, Emag,
+                                          EoS_GuessHTilde_CPUPtr, EoS_HTilde2Temp_CPUPtr,
+                                          EoS_AuxArray_Flt, EoS_AuxArray_Int, h_EoS_Table );
+#  endif
+         real Eint_Update;
+         real Entr = NULL_REAL;
+#  ifdef YE
+         real Ye           = fluid[YE] / fluid[DENS];
+#  else
+         real Ye           = NULL_REAL;
+#  endif
+#  ifdef TEMP_IG
+         real Temp_IG_Kelv = fluid[TEMP_IG];
+#  else
+         real Temp_IG_Kelv = NULL_REAL;
+#  endif
+
+   if ( Dens_CGS <= Delep_minDens_CGS )
+   {
+      Del_Ye = (real)0.0;
+   }
+   else
+   {
+      Yout   = YeOfRhoFunc( Dens_CGS, Delep_Rho1, Delep_Rho2,
+                            Delep_Ye1, Delep_Ye2, Delep_Yec );
+      Del_Ye = Yout - Ye;
+      Del_Ye = MIN( (real)0.0, Del_Ye ); // Deleptonization cannot increase Ye
+   }
+
+   if ( Del_Ye < (real)0.0 )
+   {
+//    Nuclear EoS
+#     if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+      const int  NTarget1 = 2;
+#     else
+      const int  NTarget1 = 3;
+#     endif
+            int  In_Int1[NTarget1+1];
+            real In_Flt1[4], Out1[NTarget1+1];
+
+      In_Flt1[0] = Dens_Code;
+      In_Flt1[1] = Eint_Code;
+      In_Flt1[2] = Ye;
+      In_Flt1[3] = Temp_IG_Kelv;
+
+      In_Int1[0] = NTarget1;
+      In_Int1[1] = NUC_VAR_IDX_ENTR;
+      In_Int1[2] = NUC_VAR_IDX_MUNU;
+#     if ( NUC_TABLE_MODE == NUC_TABLE_MODE_ENGY )
+      In_Int1[3] = NUC_VAR_IDX_EORT;
+#     endif
+
+
+      EoS->General_FuncPtr( NUC_MODE_ENGY, Out1, In_Flt1, In_Int1, EoS->AuxArrayDevPtr_Flt, EoS->AuxArrayDevPtr_Int, EoS->Table );
+
+                 Entr      = Out1[0];
+            real mu_nu_MeV = Out1[1];
+      const real Temp_MeV  = Out1[2] * Kelvin2MeV;
+
+#     ifdef GAMER_DEBUG
+      if ( mu_nu_MeV != mu_nu_MeV ) printf( "ERROR : couldn't get chemical potential munu (NaN) !!\n" );
+#     endif // GAMER_DEBUG
+
+      if (  ( mu_nu_MeV < Delep_Enu )  ||  ( Dens_CGS >= (real)2.0e12 )  )
+      {
+         Del_Entr = (real)0.0;
+      }
+      else
+      {
+         Del_Entr = - Del_Ye * ( mu_nu_MeV - Delep_Enu ) / Temp_MeV;
+      }
+
+//    update entropy and Ye
+      Entr      = Entr + Del_Entr;
+      Ye        = Ye + Del_Ye;
+#     ifdef YE
+      fluid[YE] = Dens_Code * Ye;
+#     endif
+
+//    input and output arrays for Nuclear EoS
+#     if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+      const int  NTarget2 = 1;
+#     else
+      const int  NTarget2 = 0;
+#     endif
+            int  In_Int2[NTarget2+1];
+            real In_Flt2[4], Out2[NTarget2+1];
+
+      In_Flt2[0] = Dens_Code;
+      In_Flt2[1] = Entr;
+      In_Flt2[2] = Ye;
+#     ifdef TEMP_IG
+      In_Flt2[3] = Temp_MeV / Kelvin2MeV;
+#     else
+      In_Flt2[3] = NULL_REAL;
+#     endif
+
+      In_Int2[0] = NTarget2;
+#     if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+      In_Int2[1] = NUC_VAR_IDX_EORT;
+#     endif
+
+//    call Nuclear EoS with entropy mode
+      EoS->General_FuncPtr( NUC_MODE_ENTR, Out2, In_Flt2, In_Int2, EoS->AuxArrayDevPtr_Flt, EoS->AuxArrayDevPtr_Int, EoS->Table );
+      Eint_Update = Out2[0];
+      fluid[ENGY] = Hydro_ConEint2Etot( fluid[DENS], fluid[MOMX], fluid[MOMY], fluid[MOMZ], Eint_Update, Emag );
+
+
+//    final check
+#     if GAMER_DEBUG
+      if (  Hydro_IsUnphysical_Single( Eint_Update, "output internal energy density",
+                                       (real)0.0, __FLT_MAX__, ERROR_INFO, UNPHY_VERBOSE )  )
+      {
+         printf( "   Dens=%13.7e code units, Eint=%13.7e code units,  Ye=%13.7e\n",      Dens_Code, Eint_Code, Ye       );
+         printf( "   Entr=%13.7e kb/baryon, Del_Ye=%13.7e, Del_Entr=%13.7e kb/baryon\n", Entr,      Del_Ye,    Del_Entr );
+      }
+#     endif // GAMER_DEBUG
+
+   } // if ( Del_Ye < (real)0.0 )
 
 } // FUNCTION : Src_Deleptonization
 
@@ -165,98 +340,10 @@ void Src_WorkBeforeMajorFunc_Deleptonization( const int lv, const double TimeNew
                                               double AuxArray_Flt[], int AuxArray_Int[] )
 {
 
-// TBF
-
-/*
-// compute profiles
-// --> here is just an example; see GREP for a more efficient implementation
-// --> SRC_DLEP_PROF_NVAR and SRC_DLEP_PROF_NBINMAX are defined in Macro.h (default = 6 and 4000, respectively)
-// --> be careful about the issue of center drifting
-   const double      Center[3]      = { amr->BoxCenter[0], amr->BoxCenter[1], amr->BoxCenter[2] };
-   const double      MaxRadius      = 0.5*amr->BoxSize[0];
-   const double      MinBinSize     = amr->dh[MAX_LEVEL];
-   const bool        LogBin         = true;
-   const double      LogBinRatio    = 1.25;
-   const bool        RemoveEmptyBin = true;
-   const long        TVar[]         = { _DENS, _MOMX, _ENGY, _PRES, _VELR, _EINT };
-   const int         NProf          = SRC_DLEP_PROF_NVAR;
-   const int         SingleLv       = -1;
-   const int         MaxLv          = -1;
-   const PatchType_t PatchType      = PATCH_LEAF;
-   const double      PrepTime       = TimeNew;
-   const bool        GetSigma_No    = false;
-
-   Profile_t *Prof[SRC_DLEP_PROF_NVAR];
-   for (int v=0; v<SRC_DLEP_PROF_NVAR; v++)  Prof[v] = new Profile_t();
-
-   Aux_ComputeProfile( Prof, Center, MaxRadius, MinBinSize, LogBin, LogBinRatio, RemoveEmptyBin,
-                       TVar, NProf, SingleLv, MaxLv, PatchType, PrepTime, GetSigma_No );
-
-
-// check and store the number of radial bins
-   if ( Prof[0]->NBin > SRC_DLEP_PROF_NBINMAX )
-      Aux_Error( ERROR_INFO, "Number of radial bins (%d) exceeds the maximum size (%d) !!\n",
-                 Prof[0]->NBin, SRC_DLEP_PROF_NBINMAX );
-
-   SrcTerms.Dlep_Profile_NBin = Prof[0]->NBin;
-
-
-// store profiles in the host arrays
-// --> note the typecasting from double to real
-   for (int v=0; v<SRC_DLEP_PROF_NVAR; v++)
-   for (int b=0; b<Prof[v]->NBin; b++)
-      h_SrcDlepProf_Data[v][b] = (real)Prof[v]->Data[b];
-
-   for (int b=0; b<Prof[0]->NBin; b++)
-      h_SrcDlepProf_Radius[b] = (real)Prof[0]->Radius[b];
-
-
-// pass profiles to GPU
-#  ifdef GPU
-   Src_PassData2GPU_Deleptonization();
-#  endif
-
-
-// uncomment the following lines if the auxiliary arrays have been modified
-//#  ifdef GPU
-//   Src_SetConstMemory_Deleptonization( AuxArray_Flt, AuxArray_Int,
-//                                       SrcTerms.Dlep_AuxArrayDevPtr_Flt, SrcTerms.Dlep_AuxArrayDevPtr_Int );
-//#  endif
-
-
-// free memory
-   for (int v=0; v<SRC_DLEP_PROF_NVAR; v++)  delete Prof[v];
-*/
+// not used by this source term
 
 } // FUNCTION : Src_WorkBeforeMajorFunc_Deleptonization
 #endif
-
-
-
-#ifdef __CUDACC__
-//-------------------------------------------------------------------------------------------------------
-// Function    :  Src_PassData2GPU_Deleptonization
-// Description :  Transfer data to GPU
-//
-// Note        :  1. Invoked by Src_WorkBeforeMajorFunc_Deleptonization()
-//                2. Use synchronous transfer
-//
-// Parameter   :  None
-//
-// Return      :  None
-//-------------------------------------------------------------------------------------------------------
-void Src_PassData2GPU_Deleptonization()
-{
-
-   const long Size_Data   = sizeof(real)*SRC_DLEP_PROF_NVAR*SRC_DLEP_PROF_NBINMAX;
-   const long Size_Radius = sizeof(real)*                   SRC_DLEP_PROF_NBINMAX;
-
-// use synchronous transfer
-   CUDA_CHECK_ERROR(  cudaMemcpy( d_SrcDlepProf_Data,   h_SrcDlepProf_Data,   Size_Data,   cudaMemcpyHostToDevice )  );
-   CUDA_CHECK_ERROR(  cudaMemcpy( d_SrcDlepProf_Radius, h_SrcDlepProf_Radius, Size_Radius, cudaMemcpyHostToDevice )  );
-
-} // FUNCTION : Src_PassData2GPU_Deleptonization
-#endif // #ifdef __CUDACC__
 
 
 
@@ -391,11 +478,51 @@ void Src_Init_Deleptonization()
 void Src_End_Deleptonization()
 {
 
-// TBF
+// not used by this source term
 
 } // FUNCTION : Src_End_Deleptonization
 
 #endif // #ifndef __CUDACC__
+
+
+
+
+//-----------------------------------------------------------------------------------------
+// Function    :  YeOfRhoFunc
+// Description :  Calculate electron fraction Ye from the given density and
+//                deleptonization parameters
+//
+// Note        :  1. Invoked by Src_Deleptonization()
+//                2. Ref: M. Liebendoerfer, 2005, ApJ, 603, 1042-1051 (arXiv: astro-ph/0504072)
+//
+// Parameter   :  Dens_CGS  : density in CGS from which Ye is caculated
+//             :  Delep_Rho1: parameter for the parameterized deleptonization fitting formula
+//             :  Delep_Rho2: parameter for the parameterized deleptonization fitting formula
+//             :  Delep_Ye1 : parameter for the parameterized deleptonization fitting formula
+//             :  Delep_Ye2 : parameter for the parameterized deleptonization fitting formula
+//             :  Delep_Yec : parameter for the parameterized deleptonization fitting formula
+//
+// Return      :  YeOfRhoFunc
+//-----------------------------------------------------------------------------------------
+GPU_DEVICE static
+real YeOfRhoFunc( const real Dens_CGS, const real Delep_Rho1, const real Delep_Rho2,
+                  const real Delep_Ye1, const real Delep_Ye2, const real Delep_Yec )
+{
+
+   real XofRho, Ye;
+
+   XofRho = LOG10(  SQR( Dens_CGS ) / ( Delep_Rho2 * Delep_Rho1 )  )
+          / LOG10( Delep_Rho2 / Delep_Rho1 );
+   XofRho = MAX( (real)-1.0, MIN( (real)1.0, XofRho ) );
+
+   Ye = (real)0.5 * ( Delep_Ye2 + Delep_Ye1 ) + (real)0.5 * XofRho * ( Delep_Ye2 - Delep_Ye1 )
+      + Delep_Yec * (  (real)1.0 - FABS( XofRho )
+      + (real)4.0 * FABS( XofRho ) * ( FABS( XofRho ) - (real)0.5 ) * ( FABS( XofRho ) - (real)1.0 )  );
+
+
+   return Ye;
+
+} // FUNCTION : YeOfRhoFunc
 
 
 

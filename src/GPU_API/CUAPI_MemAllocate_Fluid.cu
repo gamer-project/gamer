@@ -43,6 +43,14 @@ extern real (*d_FC_Mag_Half)[NCOMP_MAG][ FLU_NXT_P1*SQR(FLU_NXT) ];
 extern real (*d_EC_Ele     )[NCOMP_MAG][ CUBE(N_EC_ELE)          ];
 #endif
 #endif // FLU_SCHEME
+#if ( MODEL == HYDRO )
+extern real  *d_SrcLeakage_Radius;
+extern real  *d_SrcLeakage_tau;
+extern real  *d_SrcLeakage_chi;
+extern real  *d_SrcLeakage_HeatFlux;
+extern real  *d_SrcLeakage_HeatERms;
+extern real  *d_SrcLeakage_HeatEAve;
+#endif
 
 #if ( MODEL == ELBDM )
 extern bool (*d_IsCompletelyRefined);
@@ -110,6 +118,14 @@ int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src
    const long Flu_MemSize_S_In      = sizeof(real  )*Src_NP*FLU_NIN_S *CUBE(SRC_NXT);
    const long Flu_MemSize_S_Out     = sizeof(real  )*Src_NP*FLU_NOUT_S*CUBE(PS1);
    const long Corner_MemSize_S      = sizeof(double)*Src_NP*3;
+#  if ( MODEL == HYDRO  &&  NEUTRINO_SCHEME == LEAKAGE )
+   const long Leak_Rad_MemSize      = sizeof(real  )* SrcTerms.Leakage_NRadius;
+   const long Leak_Tau_MemSize      = sizeof(real  )*(SrcTerms.Leakage_NRadius*SrcTerms.Leakage_NTheta*SrcTerms.Leakage_NPhi*3);
+   const long Leak_Chi_MemSize      = sizeof(real  )*(SrcTerms.Leakage_NRadius*SrcTerms.Leakage_NTheta*SrcTerms.Leakage_NPhi*3);
+   const long Leak_Flux_MemSize     = sizeof(real  )*(SrcTerms.Leakage_NRadius*SrcTerms.Leakage_NTheta*SrcTerms.Leakage_NPhi*3);
+   const long Leak_ERms_MemSize     = sizeof(real  )*(                         SrcTerms.Leakage_NTheta*SrcTerms.Leakage_NPhi*3);
+   const long Leak_EAve_MemSize     = sizeof(real  )*(                         SrcTerms.Leakage_NTheta*SrcTerms.Leakage_NPhi*3);
+#  endif
 #  ifdef EXACT_COOLING
    const long EC_TEF_lambda_MemSize = sizeof(double)*SrcTerms.EC_TEF_N;
    const long EC_TEF_alpha_MemSize  = sizeof(double)*SrcTerms.EC_TEF_N;
@@ -208,6 +224,11 @@ int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src
       TotalSize += Corner_MemSize_S;
    }
 
+#  if ( MODEL == HYDRO  &&  NEUTRINO_SCHEME == LEAKAGE )
+   TotalSize += Leak_Rad_MemSize + Leak_Tau_MemSize + Leak_Chi_MemSize
+              + Leak_Flux_MemSize + Leak_ERms_MemSize + Leak_EAve_MemSize;
+#  endif
+
 #  ifdef EXACT_COOLING
    if ( SrcTerms.ExactCooling )
       TotalSize += EC_TEF_lambda_MemSize + EC_TEF_alpha_MemSize + EC_TEFc_MemSize;
@@ -272,6 +293,23 @@ int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src
 #  endif
    CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_Corner_Array_S,       Corner_MemSize_S     )  );
    }
+
+#  if ( MODEL == HYDRO  &&  NEUTRINO_SCHEME == LEAKAGE )
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_Radius,    Leak_Rad_MemSize     )  );
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_tau,       Leak_Tau_MemSize     )  );
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_chi,       Leak_Chi_MemSize     )  );
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_HeatFlux,  Leak_Flux_MemSize    )  );
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_HeatERms,  Leak_ERms_MemSize    )  );
+   CUDA_CHECK_MALLOC(  cudaMalloc( (void**) &d_SrcLeakage_HeatEAve,  Leak_EAve_MemSize    )  );
+
+// store the device pointers in SrcTerms when using GPU
+   SrcTerms.Leakage_Radius_DevPtr   = d_SrcLeakage_Radius;
+   SrcTerms.Leakage_tau_DevPtr      = d_SrcLeakage_tau;
+   SrcTerms.Leakage_chi_DevPtr      = d_SrcLeakage_chi;
+   SrcTerms.Leakage_HeatFlux_DevPtr = d_SrcLeakage_HeatFlux;
+   SrcTerms.Leakage_HeatERms_DevPtr = d_SrcLeakage_HeatERms;
+   SrcTerms.Leakage_HeatEAve_DevPtr = d_SrcLeakage_HeatEAve;
+#  endif
 
 
 #  if ( MODEL == ELBDM )
@@ -345,6 +383,15 @@ int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src
 
 #  if ( GRAMFE_SCHEME == GRAMFE_MATMUL )
    CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_GramFE_TimeEvo,  GramFE_TimeEvo_MemSize )  );
+#  endif
+
+#  if ( MODEL == HYDRO  &&  NEUTRINO_SCHEME == LEAKAGE )
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_Radius,   Leak_Rad_MemSize  )  );
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_tau,      Leak_Tau_MemSize  )  );
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_chi,      Leak_Chi_MemSize  )  );
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_HeatFlux, Leak_Flux_MemSize )  );
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_HeatERms, Leak_ERms_MemSize )  );
+   CUDA_CHECK_MALLOC(  cudaMallocHost( (void**) &h_SrcLeakage_HeatEAve, Leak_EAve_MemSize )  );
 #  endif
 
 // create streams
