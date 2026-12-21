@@ -90,6 +90,12 @@ void Aux_TakeNote()
 #     else
       fprintf( Note, "UNSPLIT_GRAVITY                 OFF\n" );
 #     endif
+
+#     ifdef GREP
+      fprintf( Note, "GREP                            ON\n" );
+#     else
+      fprintf( Note, "GREP                            OFF\n" );
+#     endif
 #     endif // #ifdef GRAVITY
 
 #     ifdef COMOVING
@@ -204,6 +210,22 @@ void Aux_TakeNote()
       fprintf( Note, "EOS                             EOS_ISOTHERMAL\n" );
 #     elif ( EOS == EOS_NUCLEAR )
       fprintf( Note, "EOS                             EOS_NUCLEAR\n" );
+#     if   ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+      fprintf( Note, "NUC_TABLE_MODE                  NUC_TABLE_MODE_TEMP\n" );
+#     elif ( NUC_TABLE_MODE == NUC_TABLE_MODE_ENGY )
+      fprintf( Note, "NUC_TABLE_MODE                  NUC_TABLE_MODE_ENGY\n" );
+#     else
+      fprintf( Note, "NUC_TABLE_MODE                  UNKNOWN\n" );
+#     endif
+#     if   ( NUC_EOS_SOLVER == NUC_EOS_SOLVER_ORIG )
+      fprintf( Note, "NUC_EOS_SOLVER                  NUC_EOS_SOLVER_ORIG\n" );
+#     elif ( NUC_EOS_SOLVER == NUC_EOS_SOLVER_LUT )
+      fprintf( Note, "NUC_EOS_SOLVER                  NUC_EOS_SOLVER_LUT\n" );
+#     elif ( NUC_EOS_SOLVER == NUC_EOS_SOLVER_DIRECT )
+      fprintf( Note, "NUC_EOS_SOLVER                  NUC_EOS_SOLVER_DIRECT\n" );
+#     else
+      fprintf( Note, "NUC_EOS_SOLVER                  UNKNOWN\n" );
+#     endif
 #     elif ( EOS == EOS_TAUBMATHEWS )
       fprintf( Note, "EOS                             EOS_TAUBMATHEWS\n" );
 #     elif ( EOS == EOS_TABULAR )
@@ -221,6 +243,22 @@ void Aux_TakeNote()
 #     else
       fprintf( Note, "BAROTROPIC_EOS                  OFF\n" );
 #     endif
+
+#     ifdef NEUTRINO_SCHEME
+#     if   ( NEUTRINO_SCHEME == LIGHTBULB )
+      fprintf( Note, "NEUTRINO_SCHEME                 LIGHTBULB\n" );
+#     elif ( NEUTRINO_SCHEME == IDSA )
+      fprintf( Note, "NEUTRINO_SCHEME                 IDSA\n" );
+#     elif ( NEUTRINO_SCHEME == M1 )
+      fprintf( Note, "NEUTRINO_SCHEME                 M1\n" );
+#     elif ( NEUTRINO_SCHEME == LEAKAGE )
+      fprintf( Note, "NEUTRINO_SCHEME                 LEAKAGE\n" );
+#     else
+      fprintf( Note, "NEUTRINO_SCHEME                 UNKNOWN\n" );
+#     endif
+#     else // #ifdef NEUTRINO_SCHEME
+      fprintf( Note, "NEUTRINO_SCHEME                 OFF\n" );
+#     endif // #ifdef NEUTRINO_SCHEME ... else ...
 
 //    c. options in ELBDM
 #     elif ( MODEL == ELBDM )
@@ -820,12 +858,15 @@ void Aux_TakeNote()
 #     ifdef GRAVITY
       fprintf( Note, "#define EXT_POT_NAUX_MAX       % d\n",      EXT_POT_NAUX_MAX      );
       fprintf( Note, "#define EXT_ACC_NAUX_MAX       % d\n",      EXT_ACC_NAUX_MAX      );
+#     ifdef GREP
+      fprintf( Note, "#define EXT_POT_GREP_NAUX_MAX  % d\n",      EXT_POT_GREP_NAUX_MAX );
+#     endif
       fprintf( Note, "#define EXT_POT_NGENE_MAX      % d\n",      EXT_POT_NGENE_MAX     );
 #     endif
 #     if ( MODEL == HYDRO )
       fprintf( Note, "#define SRC_NAUX_DLEP          % d\n",      SRC_NAUX_DLEP         );
-      fprintf( Note, "#define SRC_DLEP_PROF_NVAR     % d\n",      SRC_DLEP_PROF_NVAR    );
-      fprintf( Note, "#define SRC_DLEP_PROF_NBINMAX  % d\n",      SRC_DLEP_PROF_NBINMAX );
+      fprintf( Note, "#define SRC_NAUX_LIGHTBULB     % d\n",      SRC_NAUX_LIGHTBULB    );
+      fprintf( Note, "#define SRC_NAUX_LEAKAGE       % d\n",      SRC_NAUX_LEAKAGE      );
 #     endif
       fprintf( Note, "#define SRC_NAUX_USER          % d\n",      SRC_NAUX_USER         );
 #     ifdef GPU
@@ -1184,16 +1225,43 @@ void Aux_TakeNote()
 //    record the parameters of source terms
       fprintf( Note, "Parameters of Source Terms\n" );
       fprintf( Note, "***********************************************************************************\n" );
-      fprintf( Note, "SRC_ANY                        % d\n",      SrcTerms.Any              );
-      fprintf( Note, "SRC_DELEPTONIZATION            % d\n",      SrcTerms.Deleptonization  );
-      fprintf( Note, "SRC_EXACTCOOLING               % d\n",      SrcTerms.ExactCooling     );
+      fprintf( Note, "SRC_ANY                        % d\n",      SrcTerms.Any                    );
+#     if ( MODEL == HYDRO )
+      fprintf( Note, "SRC_DELEPTONIZATION            % d\n",      SrcTerms.Deleptonization        );
+      if ( SrcTerms.Deleptonization ) {
+      fprintf( Note, "SRC_DELEP_ENU                  % 14.7e\n",  SrcTerms.Dlep_Enu               );
+      fprintf( Note, "SRC_DELEP_RHO1                 % 14.7e\n",  SrcTerms.Dlep_Rho1              );
+      fprintf( Note, "SRC_DELEP_RHO2                 % 14.7e\n",  SrcTerms.Dlep_Rho2              );
+      fprintf( Note, "SRC_DELEP_YE1                  % 14.7e\n",  SrcTerms.Dlep_Ye1               );
+      fprintf( Note, "SRC_DELEP_YE2                  % 14.7e\n",  SrcTerms.Dlep_Ye2               );
+      fprintf( Note, "SRC_DELEP_YEC                  % 14.7e\n",  SrcTerms.Dlep_Yec               ); }
+#     ifdef NEUTRINO_SCHEME
+#     if   ( NEUTRINO_SCHEME == LIGHTBULB )
+      fprintf( Note, "SRC_LIGHTBULB                  % d\n",      SrcTerms.Lightbulb              );
+      fprintf( Note, "SRC_LIGHTBULB_LNUE             % 14.7e\n",  SrcTerms.Lightbulb_Lnue         );
+      fprintf( Note, "SRC_LIGHTBULB_TNUE             % 14.7e\n",  SrcTerms.Lightbulb_Tnue         );
+#     elif ( NEUTRINO_SCHEME == LEAKAGE   )
+      fprintf( Note, "SRC_LEAKAGE                    % d\n",      SrcTerms.Leakage                );
+      fprintf( Note, "SRC_LEAKAGE_NRADIUS            % d\n",      SrcTerms.Leakage_NRadius        );
+      fprintf( Note, "SRC_LEAKAGE_NTHETA             % d\n",      SrcTerms.Leakage_NTheta         );
+      fprintf( Note, "SRC_LEAKAGE_NPHI               % d\n",      SrcTerms.Leakage_NPhi           );
+      fprintf( Note, "SRC_LEAKAGE_BINSIZE_RADIUS     % 14.7e\n",  SrcTerms.Leakage_BinSize_Radius );
+      fprintf( Note, "SRC_LEAKAGE_RADIUSMAX          % 14.7e\n",  SrcTerms.Leakage_RadiusMax      );
+      fprintf( Note, "SRC_LEAKAGE_RADIUSMIN_LOG      % 14.7e\n",  SrcTerms.Leakage_RadiusMin_Log  );
+      fprintf( Note, "SRC_LEAKAGE_NUHEAT             % d\n",      SrcTerms.Leakage_NuHeat         );
+      fprintf( Note, "SRC_LEAKAGE_NUHEAT_FAC         % 14.7e\n",  SrcTerms.Leakage_NuHeat_Fac     );
+      fprintf( Note, "SRC_LEAKAGE_OPT_TEMP           % d\n",      SrcTerms.Leakage_Opt_Temp       );
+#     endif
+#     endif // #ifdef NEUTRINO_SCHEME
+#     endif // #if ( MODEL == HYDRO )
+      fprintf( Note, "SRC_EXACTCOOLING               % d\n",      SrcTerms.ExactCooling           );
 #     ifdef EXACT_COOLING
       if ( SrcTerms.ExactCooling ) {
-      fprintf( Note, "SRC_EC_TEF_N                   % d\n",      SrcTerms.EC_TEF_N         );
-      fprintf( Note, "SRC_EC_DTCOEF                  % 14.7e\n",  SrcTerms.EC_dtCoef        ); }
+      fprintf( Note, "SRC_EC_TEF_N                   % d\n",      SrcTerms.EC_TEF_N               );
+      fprintf( Note, "SRC_EC_DTCOEF                  % 14.7e\n",  SrcTerms.EC_dtCoef              ); }
 #     endif
-      fprintf( Note, "SRC_USER                       % d\n",      SrcTerms.User             );
-      fprintf( Note, "SRC_GPU_NPGROUP                % d\n",      SRC_GPU_NPGROUP           );
+      fprintf( Note, "SRC_USER                       % d\n",      SrcTerms.User                   );
+      fprintf( Note, "SRC_GPU_NPGROUP                % d\n",      SRC_GPU_NPGROUP                 );
       fprintf( Note, "***********************************************************************************\n" );
       fprintf( Note, "\n\n" );
 
@@ -1330,6 +1398,15 @@ void Aux_TakeNote()
       fprintf( Note, "MOLECULAR_WEIGHT               % 14.7e\n",  MOLECULAR_WEIGHT        );
       fprintf( Note, "MU_NORM                        % 14.7e\n",  MU_NORM                 );
       fprintf( Note, "ISO_TEMP                       % 14.7e\n",  ISO_TEMP                );
+#     if ( EOS == EOS_NUCLEAR )
+      fprintf( Note, "NUC_TABLE                       %s\n",      NUC_TABLE               );
+      fprintf( Note, "NUC_INT_SCHEME_AUX              %s\n",      ( NUC_INT_SCHEME_AUX  == NUC_INT_LINEAR ) ? "LINEAR" :
+                                                                  ( NUC_INT_SCHEME_AUX  == NUC_INT_CUBIC  ) ? "CUBIC"  :
+                                                                                                              "UNKNOWN" );
+      fprintf( Note, "NUC_INT_SCHEME_MAIN             %s\n",      ( NUC_INT_SCHEME_MAIN == NUC_INT_LINEAR ) ? "LINEAR" :
+                                                                  ( NUC_INT_SCHEME_MAIN == NUC_INT_CUBIC  ) ? "CUBIC"  :
+                                                                                                              "UNKNOWN" );
+#     endif
       fprintf( Note, "MINMOD_COEFF                   % 14.7e\n",  MINMOD_COEFF            );
       fprintf( Note, "MINMOD_MAX_ITER                % d\n",      MINMOD_MAX_ITER         );
       fprintf( Note, "OPT__LR_LIMITER                 %s\n",      ( OPT__LR_LIMITER == LR_LIMITER_VANLEER    ) ? "VANLEER"    :
@@ -1550,6 +1627,17 @@ void Aux_TakeNote()
       fprintf( Note, "EXT_POT_TABLE_EDGEL_Y          % 14.7e\n",  EXT_POT_TABLE_EDGEL[1]  );
       fprintf( Note, "EXT_POT_TABLE_EDGEL_Z          % 14.7e\n",  EXT_POT_TABLE_EDGEL[2]  );
       fprintf( Note, "EXT_POT_TABLE_FLOAT8           % d\n",      EXT_POT_TABLE_FLOAT8    ); }
+#     ifdef GREP
+      if ( OPT__EXT_POT == EXT_POT_GREP ) {
+      fprintf( Note, "GREP_CENTER_METHOD             % d\n",      GREP_CENTER_METHOD      );
+      fprintf( Note, "GREP_MAXITER                   % d\n",      GREP_MAXITER            );
+      fprintf( Note, "GREP_LOGBIN                    % d\n",      GREP_LOGBIN             );
+      fprintf( Note, "GREP_LOGBINRATIO               % 14.7e\n",  GREP_LOGBINRATIO        );
+      fprintf( Note, "GREP_MAXRADIUS                 % 14.7e\n",  GREP_MAXRADIUS          );
+      fprintf( Note, "GREP_MINBINSIZE                % 14.7e\n",  GREP_MINBINSIZE         );
+      fprintf( Note, "GREP_OPT_FIXUP                 % d\n",      GREP_OPT_FIXUP          );
+      fprintf( Note, "GREP_OPT_PRES                  % d\n",      GREP_OPT_PRES           ); }
+#     endif
       fprintf( Note, "OPT__GRAVITY_EXTRA_MASS        % d\n",      OPT__GRAVITY_EXTRA_MASS );
       fprintf( Note, "AveDensity_Init                % 14.7e\n",  AveDensity_Init         );
       fprintf( Note, "***********************************************************************************\n" );

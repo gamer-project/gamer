@@ -212,6 +212,18 @@ extern ExtPot_t CPUExtPot_Ptr;
 extern ExtAcc_t GPUExtAcc_Ptr;
 extern ExtPot_t GPUExtPot_Ptr;
 #endif
+
+#ifdef GREP
+extern GREP_Center_t     GREP_CENTER_METHOD;
+extern int               GREP_MAXITER;
+extern bool              GREP_LOGBIN;
+extern double            GREP_LOGBINRATIO;
+extern double            GREP_MAXRADIUS;
+extern double            GREP_MINBINSIZE;
+extern bool              GREP_OPT_FIXUP;
+extern GREP_PresScheme_t GREP_OPT_PRES;
+extern double            GREP_Center[3];
+#endif
 #endif // #ifdef GRAVITY
 
 
@@ -362,20 +374,29 @@ extern EoS_GE2GP_t   EoS_GasEint2GasPres_GPUPtr;
 #endif
 #endif
 extern EoS_t EoS;
+#if ( EOS == EOS_NUCLEAR )
+extern char NUC_TABLE[MAX_STRING];
+extern Nuc_IntScheme_t NUC_INT_SCHEME_AUX;
+extern Nuc_IntScheme_t NUC_INT_SCHEME_MAIN;
+#endif
 #endif // HYDRO
 
 
-// (2-10) source terms
+// (2-11) source terms
 // =======================================================================================================
 extern SrcTerms_t SrcTerms;
 #if ( MODEL == HYDRO )
-extern double     Src_Dlep_AuxArray_Flt[SRC_NAUX_DLEP];
-extern int        Src_Dlep_AuxArray_Int[SRC_NAUX_DLEP];
-extern double     Src_EC_AuxArray_Flt[SRC_NAUX_EC];
-extern int        Src_EC_AuxArray_Int[SRC_NAUX_EC];
+extern double     Src_Dlep_AuxArray_Flt     [SRC_NAUX_DLEP     ];
+extern int        Src_Dlep_AuxArray_Int     [SRC_NAUX_DLEP     ];
+extern double     Src_Lightbulb_AuxArray_Flt[SRC_NAUX_LIGHTBULB];
+extern int        Src_Lightbulb_AuxArray_Int[SRC_NAUX_LIGHTBULB];
+extern double     Src_Leakage_AuxArray_Flt  [SRC_NAUX_LEAKAGE  ];
+extern int        Src_Leakage_AuxArray_Int  [SRC_NAUX_LEAKAGE  ];
+extern double     Src_EC_AuxArray_Flt       [SRC_NAUX_EC       ];
+extern int        Src_EC_AuxArray_Int       [SRC_NAUX_EC       ];
 #endif
-extern double     Src_User_AuxArray_Flt[SRC_NAUX_USER];
-extern int        Src_User_AuxArray_Int[SRC_NAUX_USER];
+extern double     Src_User_AuxArray_Flt     [SRC_NAUX_USER     ];
+extern int        Src_User_AuxArray_Int     [SRC_NAUX_USER     ];
 
 
 // (2-11) user-defined derived fields
@@ -535,11 +556,15 @@ extern real       (*h_Flu_Array_S_Out[2])[FLU_NOUT_S][ CUBE(PS1)               ]
 extern real       (*h_Mag_Array_S_In [2])[NCOMP_MAG ][ SRC_NXT_P1*SQR(SRC_NXT) ];
 #endif
 extern double     (*h_Corner_Array_S[2])[3];
-#if ( MODEL == HYDRO )
-extern real       (*h_SrcDlepProf_Data)[SRC_DLEP_PROF_NBINMAX];
-extern real        *h_SrcDlepProf_Radius;
-#endif
 
+#if ( MODEL == HYDRO )
+extern real        *h_SrcLeakage_Radius;
+extern real        *h_SrcLeakage_tau;
+extern real        *h_SrcLeakage_chi;
+extern real        *h_SrcLeakage_HeatFlux;
+extern real        *h_SrcLeakage_HeatERms;
+extern real        *h_SrcLeakage_HeatEAve;
+#endif
 #ifdef EXACT_COOLING
 extern double      *h_SrcEC_TEF_lambda;
 extern double      *h_SrcEC_TEF_alpha;

@@ -41,6 +41,7 @@ void Init_TestProb_Hydro_MHD_MTI();
 void Init_TestProb_Hydro_VelocityProfileDamping();
 void Init_TestProb_Hydro_MHD_LinearWaveViscosity();
 void Init_TestProb_Hydro_MHD_CPAW();
+void Init_TestProb_Hydro_CCSN();
 
 void Init_TestProb_ELBDM_ExtPot();
 void Init_TestProb_ELBDM_JeansInstabilityComoving();
@@ -119,6 +120,7 @@ void Init_TestProb()
       case TESTPROB_HYDRO_VELOCITY_PROFILE_DAMPING :     Init_TestProb_Hydro_VelocityProfileDamping();      break;
       case TESTPROB_HYDRO_MHD_LINEAR_WAVE_VISCOSITY :    Init_TestProb_Hydro_MHD_LinearWaveViscosity();     break;
       case TESTPROB_HYDRO_MHD_CPAW :                     Init_TestProb_Hydro_MHD_CPAW();                    break;
+      case TESTPROB_HYDRO_CCSN :                         Init_TestProb_Hydro_CCSN();                        break;
 
       case TESTPROB_ELBDM_EXTPOT :                       Init_TestProb_ELBDM_ExtPot();                      break;
       case TESTPROB_ELBDM_JEANS_INSTABILITY_COMOVING :   Init_TestProb_ELBDM_JeansInstabilityComoving();    break;
