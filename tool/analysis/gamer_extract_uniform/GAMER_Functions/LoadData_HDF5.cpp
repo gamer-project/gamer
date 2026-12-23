@@ -9,7 +9,8 @@ static herr_t LoadField( const char *FieldName, void *FieldPtr, const hid_t H5_S
                          const hid_t H5_TypeID_Target, const bool Fatal_Nonexist,
                          const T *ComprPtr, const int NCompr, const bool Fatal_Compr );
 static void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const bool Recursive, const int *SonList,
-                          const int (*CrList)[3], const hid_t *H5_SetID_Field, const hid_t H5_SpaceID_Field, const hid_t H5_MemID_Field );
+                          const int (*CrList)[3], const hid_t *H5_SetID_Field, const hid_t H5_SpaceID_Field, const hid_t H5_MemID_Field,
+                          const int NCompLoad );
 
 
 
@@ -128,6 +129,10 @@ void LoadData_HDF5( const char *FileName )
    WithUnit_int = 0;
    H0 = Unit_L = Unit_M = Unit_T = Unit_V = Unit_D = Unit_E = Unit_P = MU = WRONG;
 
+#  if ( MODEL == ELBDM )
+   int ELBDMScheme = 1; // 1=wave, 2=hybrid; use the wave scheme if the "ELBDMScheme" parameter doesn't exist
+#  endif
+
    LoadField( "Model",               &Model_RS,          H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal, &Model_RT,        1,    Fatal );
    LoadField( "Float8",              &Float8_RS,         H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal, &Float8_RT,       1,    Fatal );
    LoadField( "NLevel",              &NLevel_RS,         H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal, &NLevel_RT,       1,    Fatal );
@@ -145,6 +150,10 @@ void LoadData_HDF5( const char *FileName )
    LoadField( "CellSize",             amr.dh,            H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal,  NullPtr,        -1, NonFatal );
    LoadField( "BoxScale",             amr.BoxScale,      H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal,  NullPtr,        -1, NonFatal );
    LoadField( "BoxSize",              amr.BoxSize,       H5_SetID_KeyInfo,   H5_TypeID_KeyInfo,      Fatal,  NullPtr,        -1, NonFatal );
+
+#  if ( MODEL == ELBDM )
+   LoadField( "ELBDMScheme",         &ELBDMScheme,       H5_SetID_Makefile,  H5_TypeID_Makefile,  NonFatal,  NullPtr,        -1, NonFatal );
+#  endif
 
    LoadField( "Comoving",            &Comoving_int,      H5_SetID_Makefile,  H5_TypeID_Makefile,     Fatal,  NullPtr,        -1, NonFatal );
    Comoving = (bool)Comoving_int;
@@ -194,10 +203,16 @@ void LoadData_HDF5( const char *FileName )
    if ( Magnetohydrodynamics )   Aux_Error( ERROR_INFO, "MHD is NOT supported yet !!\n" );
 #  endif
 
+// number of fields to load --> skip the STUB field in the hybrid ELBDM scheme
+   int NCompLoad = NCOMP_TOTAL;
+#  if ( MODEL == ELBDM )
+   if ( ELBDMScheme == 2 )    NCompLoad --;
+#  endif
+
 // field labels
    if ( FormatVersion >= 2300 )
    {
-      for (int v=0; v<NCOMP_TOTAL; v++)
+      for (int v=0; v<NCompLoad; v++)
       {
          char Key[MAX_STRING];
          sprintf( Key, "FieldLabel%02d", v );
@@ -368,7 +383,7 @@ void LoadData_HDF5( const char *FileName )
 // 4-1. set the names of all grid variables
    if ( FormatVersion >= 2300 )
    {
-      for (int v=0; v<NCOMP_TOTAL; v++)
+      for (int v=0; v<NCompLoad; v++)
       sprintf( FieldName[v], "%s", FieldName_In[v] );
    }
 
@@ -395,11 +410,11 @@ void LoadData_HDF5( const char *FileName )
    }
 
 // set the names of potential and particle/total density
-   sprintf( FieldName[ NCOMP_TOTAL + 0 ], "%s", (OutputPot)?"Pote":"None" );
-   sprintf( FieldName[ NCOMP_TOTAL + 1 ], "%s", (OutputParDens==0)?"None":
-                                                (OutputParDens==1)?"ParDens":
-                                                (OutputParDens==2)?"TotalDens":
-                                                                   "Unknown" );
+   sprintf( FieldName[ NCompLoad + 0 ], "%s", (OutputPot)?"Pote":"None" );
+   sprintf( FieldName[ NCompLoad + 1 ], "%s", (OutputParDens==0)?"None":
+                                              (OutputParDens==1)?"ParDens":
+                                              (OutputParDens==2)?"TotalDens":
+                                                                 "Unknown" );
 
 
 // 4-2. initialize relevant HDF5 objects
@@ -433,7 +448,7 @@ void LoadData_HDF5( const char *FileName )
          H5_GroupID_GridData = H5Gopen( H5_FileID, "GridData", H5P_DEFAULT );
          if ( H5_GroupID_GridData < 0 )   Aux_Error( ERROR_INFO, "failed to open the group \"%s\" !!\n", "GridData" );
 
-         for (int v=0; v<NCOMP_TOTAL; v++)
+         for (int v=0; v<NCompLoad; v++)
          {
             H5_SetID_Field[v] = H5Dopen( H5_GroupID_GridData, FieldName[v], H5P_DEFAULT );
             if ( H5_SetID_Field[v] < 0 )  Aux_Error( ERROR_INFO, "failed to open the dataset \"%s\" !!\n", FieldName[v] );
@@ -441,14 +456,14 @@ void LoadData_HDF5( const char *FileName )
 
          if ( OutputPot )
          {
-            const int Idx = NCOMP_TOTAL + 0;
+            const int Idx = NCompLoad + 0;
             H5_SetID_Field[Idx] = H5Dopen( H5_GroupID_GridData, FieldName[Idx], H5P_DEFAULT );
             if ( H5_SetID_Field[Idx] < 0 )   Aux_Error( ERROR_INFO, "failed to open the dataset \"%s\" !!\n", FieldName[Idx] );
          }
 
          if ( OutputParDens )
          {
-            const int Idx = NCOMP_TOTAL + 1;
+            const int Idx = NCompLoad + 1;
             H5_SetID_Field[Idx] = H5Dopen( H5_GroupID_GridData, FieldName[Idx], H5P_DEFAULT );
             if ( H5_SetID_Field[Idx] < 0 )   Aux_Error( ERROR_INFO, "failed to open the dataset \"%s\" !!\n", FieldName[Idx] );
          }
@@ -469,13 +484,13 @@ void LoadData_HDF5( const char *FileName )
                   CrList_AllLv[GID][1] >= TRange_Min[1]  &&  CrList_AllLv[GID][1] < TRange_Max[1]  &&
                   CrList_AllLv[GID][2] >= TRange_Min[2]  &&  CrList_AllLv[GID][2] < TRange_Max[2]     )
                LoadOnePatch( H5_FileID, 0, GID, Recursive_Yes, SonList_AllLv, CrList_AllLv,
-                             H5_SetID_Field, H5_SpaceID_Field, H5_MemID_Field );
+                             H5_SetID_Field, H5_SpaceID_Field, H5_MemID_Field, NCompLoad );
          }
 
 //       free resource
-         for (int v=0; v<NCOMP_TOTAL; v++)   H5_Status = H5Dclose( H5_SetID_Field[            v] );
-         if ( OutputPot )                    H5_Status = H5Dclose( H5_SetID_Field[NCOMP_TOTAL+0] );
-         if ( OutputParDens )                H5_Status = H5Dclose( H5_SetID_Field[NCOMP_TOTAL+1] );
+         for (int v=0; v<NCompLoad; v++)  H5_Status = H5Dclose( H5_SetID_Field[          v] );
+         if ( OutputPot )                 H5_Status = H5Dclose( H5_SetID_Field[NCompLoad+0] );
+         if ( OutputParDens )             H5_Status = H5Dclose( H5_SetID_Field[NCompLoad+1] );
          H5_Status = H5Gclose( H5_GroupID_GridData );
          H5_Status = H5Fclose( H5_FileID );
       } // if ( MyRank == TargetRank )
@@ -528,7 +543,30 @@ void LoadData_HDF5( const char *FileName )
 
 
 
-// 6. complete the tree structure
+// 6. convert (density, phase) to (real, imaginary) for the hybrid ELBDM scheme
+#  if ( MODEL == ELBDM )
+   if ( ELBDMScheme == 2 )
+   for (int lv=0; lv<NLEVEL; lv++)
+   for (int PID=0; PID<NPatchComma[lv][1]; PID++)
+   for (int k=0; k<PS1; k++)
+   for (int j=0; j<PS1; j++)
+   for (int i=0; i<PS1; i++)
+   {
+      real Dens, Phas, Re, Im;
+
+      Dens = amr.patch[lv][PID]->fluid[DENS][k][j][i];
+      Phas = amr.patch[lv][PID]->fluid[PHAS][k][j][i];
+      Re   = SQRT(Dens) * COS(Phas);
+      Im   = SQRT(Dens) * SIN(Phas);
+
+      amr.patch[lv][PID]->fluid[REAL][k][j][i] = Re;
+      amr.patch[lv][PID]->fluid[IMAG][k][j][i] = Im;
+   }
+#  endif
+
+
+
+// 7. complete the tree structure
    for (int lv=0; lv<NLEVEL; lv++)
    {
 //    construct the relation : father <-> son
@@ -729,9 +767,12 @@ herr_t LoadField( const char *FieldName, void *FieldPtr, const hid_t H5_SetID_Ta
 //                H5_SetID_Field    : HDF5 dataset ID for grid data
 //                H5_SpaceID_Field  : HDF5 dataset dataspace ID for grid data
 //                H5_MemID_Field    : HDF5 memory dataspace ID for grid data
+//                NCompLoad         : Number of fields to load
+//                                    --> Skip the STUB field in the hybrid ELBDM scheme
 //-------------------------------------------------------------------------------------------------------
 void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const bool Recursive, const int *SonList,
-                   const int (*CrList)[3], const hid_t *H5_SetID_Field, const hid_t H5_SpaceID_Field, const hid_t H5_MemID_Field )
+                   const int (*CrList)[3], const hid_t *H5_SetID_Field, const hid_t H5_SpaceID_Field, const hid_t H5_MemID_Field,
+                   const int NCompLoad )
 {
 
    const bool WithData = WithinCandidateBox( CrList[GID], PATCH_SIZE*amr.scale[lv], CanBuf );
@@ -764,7 +805,7 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
       if ( H5_Status < 0 )   Aux_Error( ERROR_INFO, "failed to create a hyperslab for the grid data !!\n" );
 
 //    load fluid data
-      for (int v=0; v<NCOMP_TOTAL; v++)
+      for (int v=0; v<NCompLoad; v++)
       {
          H5_Status = H5Dread( H5_SetID_Field[v], H5T_GAMER_REAL, H5_MemID_Field, H5_SpaceID_Field, H5P_DEFAULT,
                               amr.patch[lv][PID]->fluid[v] );
@@ -775,7 +816,7 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
 //    load potential data
       if ( OutputPot )
       {
-         const int Idx = NCOMP_TOTAL + 0;
+         const int Idx = NCompLoad + 0;
          H5_Status = H5Dread( H5_SetID_Field[Idx], H5T_GAMER_REAL, H5_MemID_Field, H5_SpaceID_Field, H5P_DEFAULT,
                               amr.patch[lv][PID]->pot );
          if ( H5_Status < 0 )
@@ -785,7 +826,7 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
 //    load particle (or total) density data
       if ( OutputParDens )
       {
-         const int Idx = NCOMP_TOTAL + 1;
+         const int Idx = NCompLoad + 1;
          H5_Status = H5Dread( H5_SetID_Field[Idx], H5T_GAMER_REAL, H5_MemID_Field, H5_SpaceID_Field, H5P_DEFAULT,
                               amr.patch[lv][PID]->par_dens );
          if ( H5_Status < 0 )
@@ -807,7 +848,7 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
       {
          for (int SonGID=SonGID0; SonGID<SonGID0+8; SonGID++)
             LoadOnePatch( H5_FileID, lv+1, SonGID, Recursive, SonList, CrList,
-                          H5_SetID_Field, H5_SpaceID_Field, H5_MemID_Field );
+                          H5_SetID_Field, H5_SpaceID_Field, H5_MemID_Field, NCompLoad );
       }
    }
 

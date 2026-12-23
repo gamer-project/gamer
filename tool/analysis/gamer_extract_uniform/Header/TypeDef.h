@@ -57,6 +57,7 @@ typedef int  long_par;
 #  define DENS             0
 #  define REAL             1
 #  define IMAG             2
+#  define PHAS             1
 
 #else
 #  error : ERROR : unsupported MODEL !!

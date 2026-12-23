@@ -75,11 +75,10 @@ vpath %.cpp ./ GAMER_Functions GAMER_Functions/Interpolation
 
 # rules and targets
 #######################################################################################################
-HDF5_PATH := /software/hdf5/default
-MPI_PATH  := /software/openmpi/default
-#MPI_PATH  := /opt/mpi/openmpi/1.6.0-intel
-#MPI_PATH  := /usr/local/mpi/openmpi-1.8.4-intel-15.0
-#HDF5_PATH := /projects/ncsa/grav/softwares/miniconda2
+#HDF5_PATH := /software/hdf5/default
+#MPI_PATH  := /software/openmpi/default
+HDF5_PATH := /software/hdf5/1.10.6-intel-2023.1.0
+MPI_PATH  := /software/openmpi/4.1.5-ucx_mt-intel-2023.1.0
 
 
 ifeq "$(findstring SERIAL, $(SIMU_OPTION))" ""
@@ -88,7 +87,7 @@ else
 CXX   := icpc
 endif
 
-CFLAG := -O3 -w1
+CFLAG := -O3 -w1 -diag-disable 10441
 #CFLAG := -O3 -Wall
 
 ifeq "$(findstring GAMER_DEBUG, $(SIMU_OPTION))" "GAMER_DEBUG"
