@@ -1,0 +1,121 @@
+Compilation Flags:
+========================================
+Enable : MODEL=HYDRO, GRAVITY, GREP, [MHD]
+Disable:
+
+EOS    : EOS_GAMMA   (Migration test)
+         EOS_NUCLEAR (CCSN)
+
+Default Setup:
+========================================
+1. Migration Test:
+   --> MAX_LEVEL = 3
+   --> GAMMA = 2.0, K = 1.455e5 (in CGS units)
+
+2. CCSN:
+   --> Collapse phase:
+      --> SRC_DELEPTONIZATION = 1
+   --> Postbounce phase:
+      --> Enable the corresponding source term:
+          SRC_LIGHTBULB = 1 for LIGHTBULB or SRC_LEAKAGE = 1 for LEAKAGE
+
+Note:
+========================================
+1. A suite of test problems for core-collapse supernova simulations
+
+2. For MHD simulations, three magnetic field configurations are supported:
+   (1) CCSN_Mag = 0
+      A_r     = 0
+      A_phi   = B0* varpi^2 * (1 - rho / rho_max)^np * (P / P_max)
+      A_theta = 0
+
+   (2) CCSN_Mag = 1
+      A_r     = 0
+      A_phi   = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
+      A_theta = 0
+
+   (3) CCSN_Mag = 2
+      A_r     = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * cos(theta)
+      A_phi   = 0.5 * B0 * ( R0^3 / (r^3 + R0^3) ) * r * sin(theta)
+      A_theta = 0
+
+   It is recommended to initialize the magnetic field from the vector potential
+   to ensure that the initial magnetic field is divergence-free (set OPT__INIT_BFIELD_BYVECPOT = 2)
+
+3. The refinement threshold specified in "Input__Flag_Rho" and "Input__Flag_User" must be given in code units
+
+4. Additional record files:
+   --> Record__CCSN_BounceTime : Record the bounce time
+       Record__CCSN_Properties : Record central quantities, including peak density and its associated Ye and location,
+                                 the CCSN center, various shock radii, and additional neutrino leakage information
+       Record__QuadMom_2nd     : Record the second-order time derivatives of the mass quadrupole moments
+
+
+Directory and File Descriptions:
+========================================
+1. `Hsieh_2026`: Demo for reproducing the B11R10VL model in Hsieh et al., 2026, ApJ, 1012, 143
+
+2. `IC`: Initial condition profiles
+   (1) Migration test:
+       tovstar_short               : TOV star
+
+   (2) Core-collapse phase:
+       s20_WH2007                  : 20-solar-mass progenitor model from Woosley & Heger (2007)
+       s40_WH2007                  : 40-solar-mass progenitor model from Woosley & Heger (2007)
+
+   (3) Postbounce phase:
+   --> Generated using FLASH with various setups. All profiles start at 15 ms after core bounce
+
+       s20GREP_LS220_nonupres_15ms : LS220 EoS, without neutrino pressure
+       s20GREP_LS220_15ms_none     : LS220 EoS, without lightbulb
+       s20GREP_LS220_15ms_LB1      : LS220 EoS, with    lightbulb (Lnue = 1.2e52, Tnue = 4 MeV)
+       s20GREP_LS220_15ms_LB2      : LS220 EoS, with    lightbulb (Lnue = 2.2e52, Tnue = 4 MeV)
+       s20GREP_LS220_15ms_LB3      : LS220 EoS, with    lightbulb (Lnue = 4.0e52, Tnue = 4 MeV)
+       s20GREP_LS220_15ms_idsa     : LS220 EoS, with    IDSA
+
+3. `python_script`: Python scripts for generating initial conditions and visualizations
+
+       convert_progenitor_ic.py   : Convert progenitor files (KEPLER and MESA) into the format required by GAMER
+       gen_vec_pot.py             : Read runtime parameters from Input_Parameter and Input_TestProb
+                                    and generate the magnetic vector potential (B_IC).
+                                    Deprecated; use OPT__INIT_BFIELD_BYVECPOT = 2 instead
+       get_bouncetime.py          : Retrieve the bounce time from the latest HDF5 snapshots
+       lib_gw.py                  : Library for processing gravitational-wave (GW) signals
+       plot_gw.py                 : Plot the temporal evolution of GW strains and spectrogram,
+                                    as well as the spectral density distributions
+       plot_peakdens_ccsn.py      : Plot the temporal evolution of the peak density (for CCSN simulations)
+       plot_peakdens_migration.py : Plot the temporal evolution of the peak density (for Migration test)
+       plot_profile.py            : Compute and plot the spherically/azimuthally averaged profiles of selected fields
+       plot_rsh_ccsn.py           : Plot the temporal evolution of various shock radii (for CCSN simulations)
+       plot_slice.py              : Plot the 2D distributions of the specified fields
+
+4. `ReferenceSolution`: Reference solutions corresponding to the available initial conditions, for verification and validation
+
+5. `download_eostable.sh`: Shell script for downloading the LS220 and SFHo nuclear EOS tables
+
+6. `Input__*`: Input files for setting simulation parameters
+   --> `*.MigrationTest` : For migration test simulations
+       `*.CCSN`          : For CCSN simulations
+
+7. `yt_inline.py`: libyt inline Python script
+
+
+Citation:
+========================================
+If you use the GAMER CCSN implementation for your research, please cite:
+
+@ARTICLE{2026ApJ..1012..143H,
+       author = {{Hsieh}, He-Feng and {Song}, Inhyeok and {Schive}, Hsi-Yu and {Pan}, Kuo-Chuan},
+        title = "{3D MHD Simulations of Rotating and Magnetized Core-collapse Supernovae with the GPU-Accelerated GAMER Code}",
+      journal = {\apj},
+     keywords = {Core-collapse supernovae, Gravitational waves, Neutron stars, Magnetohydrodynamical simulations},
+         year = 2026,
+        month = nov,
+       volume = {1012},
+       number = {1},
+          eid = {143},
+        pages = {143},
+          doi = {10.3847/1538-4357/aeb7e9},
+       adsurl = {https://scixplorer.org/abs/2026ApJ..1012..143H},
+      adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+}

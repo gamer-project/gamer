@@ -1,0 +1,10 @@
+# This script should run in the same directory as configure.py
+
+PYTHON=python3
+
+${PYTHON} configure.py --model=HYDRO --nlevel=5 --mhd=false --flu_scheme=MHM_RP --slope=PPM --flux=HLLC \
+                       --gravity=true --pot_scheme=SOR --fftw=FFTW3 --unsplit_gravity=false --grep=true \
+                       --eos=GAMMA \
+                       --hdf5=true --mpi=true --gpu=true --gpu_regcount_flu=128 \
+                       --bitwise_reproducibility=true --debug=false --double=false \
+                       "$@"

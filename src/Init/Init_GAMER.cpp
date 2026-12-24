@@ -288,6 +288,17 @@ void Init_GAMER( int *argc, char ***argv )
 //    evaluate the gravitational potential
       if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ...\n", "Calculating gravitational potential" );
 
+
+//    utilize the box center as the reference point for GREP center during the initialization stage
+//    since the potential is not initialized yet
+#     ifdef GREP
+      const GREP_Center_t Backup_GREP_Center = GREP_CENTER_METHOD;
+
+      if ( OPT__EXT_POT == EXT_POT_GREP )
+         GREP_CENTER_METHOD = ( OPT__INIT == INIT_BY_RESTART ) ? GREP_CENTER_NONE : GREP_CENTER_BOX;
+#     endif
+
+
       for (int lv=0; lv<NLEVEL; lv++)
       {
          if ( MPI_Rank == 0 )    Aux_Message( stdout, "   Lv %2d ... ", lv );
@@ -303,6 +314,12 @@ void Init_GAMER( int *argc, char ***argv )
       } // for (int lv=0; lv<NLEVEL; lv++)
 
       if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ... done\n", "Calculating gravitational potential" );
+
+
+//    restore the GREP center
+#     ifdef GREP
+      if ( OPT__EXT_POT == EXT_POT_GREP )   GREP_CENTER_METHOD = Backup_GREP_Center;
+#     endif
    } // if ( OPT__SELF_GRAVITY  ||  OPT__EXT_POT )
 #  endif // #ifdef GARVITY
 
@@ -382,6 +399,14 @@ void Init_GAMER( int *argc, char ***argv )
 
       if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ...\n", "Initializing source-term fields" );
 
+#     if ( MODEL == HYDRO )
+//    disable source-term modules that take effects on active fields even with dt=0.0
+      const bool Backup_Deleptonization = SrcTerms.Deleptonization;
+
+      SrcTerms.Deleptonization = false;
+#     endif
+
+
       for (int lv=0; lv<NLEVEL; lv++)
       {
          if ( MPI_Rank == 0 )    Aux_Message( stdout, "   Lv %2d ... ", lv );
@@ -396,6 +421,12 @@ void Init_GAMER( int *argc, char ***argv )
 
          if ( MPI_Rank == 0 )    Aux_Message( stdout, "done\n" );
       } // for (int lv=0; lv<NLEVEL; lv++)
+
+
+#     if ( MODEL == HYDRO )
+//    reset source-term modules that have been disabled
+      SrcTerms.Deleptonization = Backup_Deleptonization;
+#     endif
 
       if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ... done\n", "Initializing source-term fields" );
    } // if ( OPT__INIT != INIT_BY_RESTART )
