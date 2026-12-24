@@ -25,7 +25,7 @@ module list 1>>$LOG_FILE 2>&1
 
 
 ## libyt requires MPI one-sided communication for particle plots
-## note that open MPI with version > 5 removes pt2pt component and use rdma instead
+## note that Open MPI versions > 5 remove pt2pt component and use rdma instead
 export OMPI_MCA_osc=sm,pt2pt
 
 mpirun -map-by ppr:4:socket:pe=8 --report-bindings ./gamer 1>>$LOG_FILE 2>&1

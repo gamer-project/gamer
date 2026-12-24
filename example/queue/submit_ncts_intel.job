@@ -29,7 +29,7 @@ module load intel-2022.1/hdf5-1.10.8_openmpi4
 
 
 ## libyt requires MPI one-sided communication for particle plots
-## note that open MPI with version > 5 removes pt2pt component and use rdma instead
+## note that Open MPI versions > 5 remove pt2pt component and use rdma instead
 export OMPI_MCA_osc=sm,pt2pt
 
 # Using 64 CPUs and 2 GPUs per node, 1 node
