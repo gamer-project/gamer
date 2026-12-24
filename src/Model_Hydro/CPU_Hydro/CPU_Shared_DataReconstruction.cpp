@@ -2469,7 +2469,7 @@ void Hydro_HancockPredict_IterateReprediction( real fcCon[][NCOMP_TOTAL_PLUS_MAG
    {
 //    estimate the required number of sub-steps according to the maximum depletion fraction
       const real safety_factor    = MHM_REPREDICT_STEPS_SAFE_FAC/(1<<Iter); // e.g., 0.4 -> 0.2 -> 0.1
-      const int  num_substeps_est = (int)fmin( ceil( DeplFracMax/safety_factor ), (double)__INT_MAX__ );
+      const int  num_substeps_est = (int)fmin( (double)ceil( DeplFracMax/safety_factor ), (double)__INT_MAX__ );
 //    or at least increase by iterations
       const int  num_substeps_min = 1<<Iter;                                // 1 -> 2 -> 4
       const int  num_substeps_max = MHM_REPREDICT_SUBSTEPS_MAX;             // to avoid too many sub-steps for performance considerations
