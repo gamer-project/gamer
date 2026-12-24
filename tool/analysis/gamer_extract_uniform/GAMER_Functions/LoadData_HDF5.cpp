@@ -782,7 +782,7 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
    int     SonGID0, PID;
 
 // allocate patch (note that data arrays are allocated only if this patch lies within the target domain)
-   amr.pnew( lv, CrList[GID][0], CrList[GID][1], CrList[GID][2], -1, WithData );
+   amr.pnew( lv, CrList[GID][0], CrList[GID][1], CrList[GID][2], -1, WithData, OutputPot, OutputParDens );
 
    PID = amr.num[lv] - 1;
 

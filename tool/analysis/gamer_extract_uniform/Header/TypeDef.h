@@ -162,11 +162,15 @@ struct patch_t
    //
    // Note        :  initialize data members
    //
-   // Parameter   :  x,y,z : physical coordinates of the patch corner
-   //                FaPID : patch ID of the father patch
-   //                Data  : true --> allocate physical data (fluid + pot + par_dens)
+   // Parameter   :  x,y,z        : physical coordinates of the patch corner
+   //                FaPID        : patch ID of the father patch
+   //                Data         : true --> allocate physical data (fluid + pot + par_dens)
+   //                                    --> also depend on AllocPot and AllocParDens
+   //                AllocPot     : true --> allocate pot
+   //                AllocParDens : true --> allocate par_dens
    //===================================================================================
-   patch_t( const int x, const int y, const int z, const int FaPID, const bool Data )
+   patch_t( const int x, const int y, const int z, const int FaPID, const bool Data,
+            const bool AllocPot, const bool AllocParDens )
    {
       corner[0] = x;
       corner[1] = y;
@@ -183,7 +187,9 @@ struct patch_t
       if ( Data )
       {
          fluid    = new real [NCOMP_TOTAL][PATCH_SIZE][PATCH_SIZE][PATCH_SIZE];
+         if ( AllocPot )
          pot      = new real [PATCH_SIZE][PATCH_SIZE][PATCH_SIZE];
+         if ( AllocParDens )
          par_dens = new real [PATCH_SIZE][PATCH_SIZE][PATCH_SIZE];
 
          fluid[0][0][0][0] = -1;
@@ -290,12 +296,16 @@ struct AMR_t
    //                b. Sg = 0 : store both data and relation (father,son.sibling,corner,flag,flux)
    //                   Sg = 1 : store only data
    //
-   // Parameter   :  lv    : the targeted refinement level
-   //                x,y,z : physical coordinates of the patch corner
-   //                FaPID : the patch ID of the parent patch at level "lv-1"
-   //                Data  : true --> allocate physical data (fluid + pot + par_dens)
+   // Parameter   :  lv           : the targeted refinement level
+   //                x,y,z        : physical coordinates of the patch corner
+   //                FaPID        : the patch ID of the parent patch at level "lv-1"
+   //                Data         : true --> allocate physical data (fluid + pot + par_dens)
+   //                                    --> also depend on AllocPot and AllocParDens
+   //                AllocPot     : true --> allocate pot
+   //                AllocParDens : true --> allocate par_dens
    //===================================================================================
-   void pnew( const int lv, const int x, const int y, const int z, const int FaPID, const bool Data )
+   void pnew( const int lv, const int x, const int y, const int z, const int FaPID, const bool Data,
+              const bool AllocPot, const bool AllocParDens )
    {
       if ( num[lv] == MAX_PATCH )
       {
@@ -310,7 +320,7 @@ struct AMR_t
          exit(-1);
       }
 
-      patch[lv][ num[lv] ] = new patch_t( x, y, z, FaPID, Data );
+      patch[lv][ num[lv] ] = new patch_t( x, y, z, FaPID, Data, AllocPot, AllocParDens );
 
       num[lv] ++;
 
