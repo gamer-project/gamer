@@ -143,6 +143,73 @@ void Hydro_DualEnergyFix( const real Dens, const real MomX, const real MomY, con
 
 
 
+// Hydro_MinPresForDualEnergyFix() is used by CPU only
+#ifndef __CUDACC__
+//-------------------------------------------------------------------------------------------------------
+// Function    :  Hydro_MinPresForDualEnergyFix
+// Description :  Evaluate the minimum gas pressure required by Hydro_DualEnergyFix()
+//
+// Note        :  1. Used by the dual-energy formalism
+//                2. Invoked before Hydro_DualEnergyFix()
+//                3. When COSMIC_RAY is enabled, the cosmic-ray contributions are excluded
+//                4. When MinEint is provided, the corresponding pressure is also considered
+//
+// Parameter   :  MinPres             : Minimum allowed total pressure
+//                MinEint             : Minimum allowed total internal energy
+//                Dens                : Mass density
+//                Passive             : Passive scalars
+//                EoS_DensEint2Pres   : EoS routine to compute the total pressure
+//                EoS_CREint2CRPres   : EoS routine to compute the cosmic-ray pressure
+//                EoS_GasEint2GasPres : EoS routine to compute the gas pressure
+//                EoS_AuxArray_*      : Auxiliary arrays for EoS routines
+//                EoS_Table           : EoS tables
+//
+// Return      :  MinPres_ForDualEnergyFix
+//-------------------------------------------------------------------------------------------------------
+real Hydro_MinPresForDualEnergyFix( const real MinPres, const real MinEint,
+                                    const real Dens, const real Passive[],
+                                    const EoS_DE2P_t EoS_DensEint2Pres,
+                                    const EoS_CRE2CRP_t EoS_CREint2CRPres,
+                                    const EoS_GE2GP_t EoS_GasEint2GasPres,
+                                    const double EoS_AuxArray_Flt[],
+                                    const int EoS_AuxArray_Int[],
+                                    const real *const EoS_Table[EOS_NTABLE_MAX] )
+{
+
+// check
+#  ifdef GAMER_DEBUG
+#  ifdef COSMIC_RAY
+   if ( Passive == NULL )
+      printf( "ERROR : Passive == NULL for COSMIC_RAY at file <%s>, line <%d>, function <%s> !!\n", ERROR_INFO );
+#  endif
+#  endif // GAMER_DEBUG
+
+// ensure that the corresponding internal energy also meets the floor MinEint
+#  ifdef COSMIC_RAY
+   const real Eint_CR = Passive[ CRAY - NCOMP_FLUID ];
+   const real Pres_CR = EoS_CREint2CRPres( Eint_CR,
+                                           EoS_AuxArray_Flt, EoS_AuxArray_Int, EoS_Table );
+// cosmic-ray contribution should be excluded
+   const real MinGasPres = FMAX( MinPres - Pres_CR, (real)0.0 );
+   const real MinGasEint = FMAX( MinEint - Eint_CR, (real)0.0 );
+   const real GasPresFromMinGasEint = EoS_GasEint2GasPres( MinGasEint,
+                                                           EoS_AuxArray_Flt, EoS_AuxArray_Int, EoS_Table );
+#  else // #ifdef COSMIC_RAY
+   const real MinGasPres = MinPres;
+   const real MinGasEint = MinEint;
+   const real GasPresFromMinGasEint = EoS_DensEint2Pres( Dens, MinGasEint, Passive,
+                                                         EoS_AuxArray_Flt, EoS_AuxArray_Int, EoS_Table );
+#  endif // #ifdef COSMIC_RAY ... else ...
+
+   const real MinPres_ForDualEnergyFix = FMAX( MinGasPres, GasPresFromMinGasEint );
+
+   return MinPres_ForDualEnergyFix;
+
+} // FUNCTION : Hydro_MinPresForDualEnergyFix
+#endif // ifndef __CUDACC__
+
+
+
 // Hydro_Con2Dual() is used by CPU only
 #ifndef __CUDACC__
 //-------------------------------------------------------------------------------------------------------

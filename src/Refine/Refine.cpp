@@ -939,9 +939,17 @@ void Refine( const int lv, const UseLBFunc_t UseLBFunc )
             real Passive[NCOMP_PASSIVE];
             for (int v=0; v<NCOMP_PASSIVE; v++)    Passive[v] = Flu_FData[ NCOMP_FLUID + v ][k][j][i];
 
+            const real MinGasPresForDEFix = Hydro_MinPresForDualEnergyFix( (real)MIN_PRES, (real)0.0,
+                                                                           Flu_FData[DENS][k][j][i], Passive,
+                                                                           EoS_DensEint2Pres_CPUPtr,
+                                                                           EoS_CREint2CRPres_CPUPtr,
+                                                                           EoS_GasEint2GasPres_CPUPtr,
+                                                                           EoS_AuxArray_Flt, EoS_AuxArray_Int,
+                                                                           h_EoS_Table );
+
             Hydro_DualEnergyFix( Flu_FData[DENS][k][j][i], Flu_FData[MOMX][k][j][i], Flu_FData[MOMY][k][j][i],
                                  Flu_FData[MOMZ][k][j][i], Flu_FData[ENGY][k][j][i], Flu_FData[DUAL][k][j][i],
-                                 Passive, dummy, EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2], CheckMinPres_Yes, MIN_PRES,
+                                 Passive, dummy, EoS_AuxArray_Flt[1], EoS_AuxArray_Flt[2], CheckMinPres_Yes, MinGasPresForDEFix,
                                  PassiveFloorMask, UseDual2FixEngy, Emag );
 
 #           else // #ifdef DUAL_ENERGY
