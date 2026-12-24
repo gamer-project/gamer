@@ -50,7 +50,7 @@ print "Start plotting ..."
 do for [ID=START_ID:END_ID:DELTA_ID] {
 
 #  set the input and output filenames
-   FILE_IN_PHAS = sprintf( '%s_Phas_%06d', FILE_IN_PREFIX, ID, FILE_IN_SUFFIX )
+   FILE_IN_PHAS = sprintf( '%s_Phase_%06d',FILE_IN_PREFIX, ID, FILE_IN_SUFFIX )
    FILE_IN_DENS = sprintf( '%s_Dens_%06d', FILE_IN_PREFIX, ID, FILE_IN_SUFFIX )
    FILE_IN      = sprintf( '< paste %s %s', FILE_IN_DENS, FILE_IN_PHAS )
 
