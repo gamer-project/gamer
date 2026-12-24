@@ -681,7 +681,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
          const int fv = v/3;
          const int vv = v%3;
          ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                             fv, vv, DER_GHOST_SIZE, dh );
+                             fv, vv, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
          OutFieldIdx += 1;
       }
@@ -696,7 +696,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
                     OutFieldIdx, NFieldOut, DER_NOUT_MAX );
 
       ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                          2, 0, DER_GHOST_SIZE, dh );
+                          2, 0, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
       OutFieldIdx += NFieldOut;
    }
@@ -712,7 +712,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
       for (int v=0; v<6; v++)
       {
          ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                             3, v, DER_GHOST_SIZE, dh );
+                             3, v, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
          OutFieldIdx += 1;
       }

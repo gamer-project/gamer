@@ -155,10 +155,12 @@ void ELBDM_differentiation( const real FieldIn[], const int i, const int j, cons
 //                                      3   (tensor): Dir=0/1/2/3/4 -> xx/yy/zz/xy/yz/xz
 //                NGhost  : Number of ghost cells
 //                dh      : Grid spacing
+//                UseWave : Whether In[] stores wave-scheme variables (real and imag parts)
 //
 // Return      :  Out
 //-------------------------------------------------------------------------------------------------------
-void ELBDM_DerivedField( real Out[], const real In[], const int FieldID, const int Dir, const int NGhost, const real dh )
+void ELBDM_DerivedField( real Out[], const real In[], const int FieldID, const int Dir,
+                         const int NGhost, const real dh, const bool UseWave )
 {
 
 // check
@@ -184,6 +186,16 @@ void ELBDM_DerivedField( real Out[], const real In[], const int FieldID, const i
       Aux_Error( ERROR_INFO, "incorrect FieldID (%d) !!\n", FieldID );
 
 
+   if ( !UseWave  &&  FieldID <= 1 )
+   {
+//###REVISE: we should compute the derived fields directly from the phase field
+//    Because the phase can rotate faster than what is resolved on fluid levels,
+//    reconstructing the wave function can lead to aliasing and incorrect derived fields
+//    --> return NAN for now
+      for (int i=0; i<CUBE(PS1); i++)   Out[i] = NAN;
+
+      return;
+   }
 
 // 1D arrays -> 3D arrays
    typedef real (*vla_in)[PS1+2*NGhost][PS1+2*NGhost][PS1+2*NGhost];
@@ -205,6 +217,8 @@ void ELBDM_DerivedField( real Out[], const real In[], const int FieldID, const i
       real LapD, LapR, LapI, Lapf;
 
 //    field values at current cell
+//    --> note that if !UseWave, the real and imaginary parts are incorrect now
+//        but only Dens is needed for FieldID > 1
       const real Dens  = In3D[DENS][k][j][i];
       const real Real  = In3D[REAL][k][j][i];
       const real Imag  = In3D[IMAG][k][j][i];

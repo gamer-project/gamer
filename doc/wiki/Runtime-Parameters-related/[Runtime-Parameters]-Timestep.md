@@ -149,6 +149,8 @@ For [OPT__DT_LEVEL](#OPT__DT_LEVEL)=3 only.
     * **Description:**
 Restrict the maximum phase rotation to be less than `DT__PHASE` * 2&pi; within a timestep.
 Typically ranges from 0 to 1.
+Currently, it is not supported on the fluid levels when the hybrid scheme is adopted
+([[--elbdm_scheme | [Installation]-Option-List#--elbdm_scheme]]=HYBRID).
     * **Restriction:**
 Only applicable when adopting the compilation option
 [[--model | [Installation]-Option-List#--model]]=ELBDM.

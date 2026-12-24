@@ -274,6 +274,8 @@ For [[--grackle | [Installation]-Option-List#--grackle]] only.
 * #### `OPT__OUTPUT_ELBDM_VEL` &ensp; (0=off, 1=on) &ensp; [0]
     * **Description:**
 Output ELBDM bulk velocity and thermal velocity.
+Currently, it is not supported on the fluid levels when the hybrid scheme is adopted
+([[--elbdm_scheme | [Installation]-Option-List#--elbdm_scheme]]=HYBRID).
     * **Restriction:**
 For [[--model | [Installation]-Option-List#--model]]=ELBDM only.
 

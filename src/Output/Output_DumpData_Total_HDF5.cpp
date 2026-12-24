@@ -1308,7 +1308,8 @@ void Output_DumpData_Total_HDF5( const char *FileName )
                      {
 //                      compute and store the target derived field
                         const int PID = PID0 + LocalID;
-                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], fv, vv, DER_GHOST_SIZE, amr->dh[lv] );
+                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], fv, vv,
+                                            DER_GHOST_SIZE, amr->dh[lv], amr->use_wave_flag[lv] );
                      } // for (int LocalID=0; LocalID<8; LocalID++)
                   } // for (int PID0=0; PID0<amr->NPatchComma[lv][1]; PID0+=8)
                } // if ( v >= ELBDM_VelDumpIdx0  &&  v < ELBDM_VelDumpIdx0+6 )
@@ -1322,11 +1323,13 @@ void Output_DumpData_Total_HDF5( const char *FileName )
                                         _TOTAL, _NONE, OPT__FLU_INT_SCHEME, INT_NONE, UNIT_PATCH, NSIDE_26,
                                         IntPhase_No, OPT__BC_FLU, BC_POT_NONE, MinDens_No, MinPres_No, MinTemp_No, MinEntr_No,
                                         DE_Consistency_No );
+
                      for (int LocalID=0; LocalID<8; LocalID++)
                      {
 //                      compute and store the target derived field
                         const int PID = PID0 + LocalID;
-                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], 2, 0, DER_GHOST_SIZE, amr->dh[lv] );
+                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], 2, 0,
+                                            DER_GHOST_SIZE, amr->dh[lv], amr->use_wave_flag[lv] );
                      } // for (int LocalID=0; LocalID<8; LocalID++)
                   } // for (int PID0=0; PID0<amr->NPatchComma[lv][1]; PID0+=8)
                } // if ( v == ELBDM_Q_PotDumpIdx )
@@ -1341,11 +1344,13 @@ void Output_DumpData_Total_HDF5( const char *FileName )
                                         _TOTAL, _NONE, OPT__FLU_INT_SCHEME, INT_NONE, UNIT_PATCH, NSIDE_26,
                                         IntPhase_No, OPT__BC_FLU, BC_POT_NONE, MinDens_No, MinPres_No, MinTemp_No, MinEntr_No,
                                         DE_Consistency_No );
+
                      for (int LocalID=0; LocalID<8; LocalID++)
                      {
 //                      compute and store the target derived field
                         const int PID = PID0 + LocalID;
-                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], 3, vv, DER_GHOST_SIZE, amr->dh[lv] );
+                        ELBDM_DerivedField( FieldData[PID][0][0], Der_FluIn[LocalID][0], 3, vv,
+                                            DER_GHOST_SIZE, amr->dh[lv], amr->use_wave_flag[lv] );
                      } // for (int LocalID=0; LocalID<8; LocalID++)
                   } // for (int PID0=0; PID0<amr->NPatchComma[lv][1]; PID0+=8)
                } // if ( v >= ELBDM_Q_StressDumpIdx0  &&  v < ELBDM_Q_StressDumpIdx0+6 )
