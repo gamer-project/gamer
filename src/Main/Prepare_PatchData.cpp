@@ -101,7 +101,12 @@ static void MHD_CheckDivB( const real *Data1PG_FC, const int GhostSize, const re
 //                                     HYDRO        : _DENS, _MOMX, _MOMY, _MOMZ, _ENGY, _VELX, _VELY, _VELZ, _PRES, _TEMP, _ENTR, _EINT
 //                                                    [, _POTE] [, _MAGX_CC, _MAGY_CC, _MAGZ_CC, _MAGE_CC]
 //                                     ELBDM_WAVE   : _DENS, _REAL, _IMAG [, _POTE]
-//                                     ELBDM_HYBRID : _DENS, _PHAS [, _POTE]
+//                                     ELBDM_HYBRID :
+//                                      wave  levels: _DENS, _REAL, _IMAG [, _POTE]
+//                                      fluid levels: _DENS, _PHAS [, _POTE]
+//                                      --> _REAL and _PHAS share the same bit index;
+//                                          _IMAG and _STUB share the same bit index.
+//                                          Their interpretations depend on amr->use_wave_flag[lv]
 //                                 --> _FLUID, _PASSIVE, _TOTAL, and _DERIVED apply to all models
 //                TVarFC         : Target face-centered variables to be prepared
 //                                 --> Supported variables in different models:
@@ -245,19 +250,6 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
          Aux_Message( stderr, "WARNING : MinEntr (%13.7e) >= 0.0 can only be applied to HYDRO !!\n", MinEntr );
 #     endif
    }
-
-#  if ( ELBDM_SCHEME == ELBDM_HYBRID )
-   if (   (  ( (TVarCC & _REAL) && !(TVarCC & _IMAG) )  ||  ( !(TVarCC & _REAL) && (TVarCC & _IMAG) )  )
-          &&  amr->use_wave_flag[lv]   )
-      Aux_Error( ERROR_INFO, "%s() for hybrid scheme currently requires that the real and imaginary parts of the wave function are prepared together !!\n"
-                             "This is probably due to operation (b2-3-1) and can probably be easily fixed.\n", __FUNCTION__ );
-
-   if ( ( TVarCC & _DENS )  &&  ( TVarCC & (_REAL | _IMAG) )  &&
-        GhostSize > 0  &&  lv > 0  &&  amr->use_wave_flag[lv]  &&  !amr->use_wave_flag[lv-1] )
-      Aux_Error( ERROR_INFO, "%s() for hybrid scheme currently does not support preparing the density "
-                             "and the real/imaginary part of the wave function simultaneously !!\n"
-                             "This is probably due to operation (b2-3-1) and can probably be easily fixed.\n", __FUNCTION__ );
-#  endif
 
    if ( IntPhase )
    {
@@ -462,6 +454,24 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
    if ( PrepParOnlyDens )  NVarCC_Tot ++;
 #  endif
 
+#  if ( ELBDM_SCHEME == ELBDM_HYBRID )
+// if fluid scheme is used on level lv-1 and wave scheme is used on level lv,
+// set target variable for lv-1 to dens and phase and later convert to real and imaginary parts
+// for preparing patch with real and imaginary part on level lv
+   const bool ConvertFluidToWave = (  lv > 0  &&  amr->use_wave_flag[lv]  &&  !amr->use_wave_flag[lv-1]  &&  ( TVarCC & (_REAL | _IMAG) )  );
+// check whether there is only one target variable (real or imag) among density, real, and imaginary part
+   const bool PrepOnlyRealOrImag = amr->use_wave_flag[lv]  &&
+                                   ( ( ( TVarCC & (_DENS | _REAL | _IMAG) ) == _REAL )  ||
+                                     ( ( TVarCC & (_DENS | _REAL | _IMAG) ) == _IMAG ) );
+// when there is only one target variable, we need to allocate an additional variable for interpolating density and phase
+   const int  NVarCC_IntExtra = (ConvertFluidToWave  &&  PrepOnlyRealOrImag) ? 1 : 0;
+// number of cell-centered variables for interpolated IntData_CC
+   const int  NVarCC_Int = NVarCC_Tot + NVarCC_IntExtra;
+#  else
+   const int  NVarCC_IntExtra = 0;
+   const int  NVarCC_Int = NVarCC_Tot;
+#  endif
+
 
 // determine the face-centered variables to be prepared
 // --> currently we do not consider any face-centered derived variable
@@ -601,7 +611,7 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
 
 //    IntData_CC/FC: arrays to store the interpolated cell-/face-centered results
 //    --> allocate it only once but with the maximum required size to reduce the number of memory allocations
-      real *IntData_CC = new real [ NVarCC_Tot*PS2*PS2*(GhostSize_Padded  ) ];
+      real *IntData_CC = new real [ NVarCC_Int*PS2*PS2*(GhostSize_Padded  ) ];
       real *IntData_FC = new real [ NVarFC_Tot*PS2*PS2*(GhostSize_Padded+1) ];
 
 
@@ -1561,6 +1571,7 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
 //             get the array size to store the interpolation result
                int FSize[3];
                for (int d=0; d<3; d++)  FSize[d] = TABLE_01( Side, 'x'+d, GhostSize_Padded, PS2, GhostSize_Padded );
+               const int FSize3D_CC = FSize[0]*FSize[1]*FSize[2];
 
                real *IntData_CC_Ptr = NULL;
                real *IntData_FC_Ptr = NULL;
@@ -1592,11 +1603,7 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
 
 
 #              if ( ELBDM_SCHEME == ELBDM_HYBRID )
-//             if fluid scheme is used on level lv-1 and wave scheme is used on level lv,
-//             set target variable for lv-1 to dens and phase and later convert to real and imaginary parts
-//             for preparing patch with real and imaginary part on level lv
-               const bool ConvertWaveToFluid = (  amr->use_wave_flag[lv]  &&  !amr->use_wave_flag[lv-1]  &&  ( TVarCC & (_REAL | _IMAG) )  );
-               if ( ConvertWaveToFluid ) {
+               if ( ConvertFluidToWave ) {
 //                preserve other flags while replacing _REAL and _IMAG with _DENS and _PHAS
                   TVarCCBuffer     = ( TVarCC & ~(_REAL | _IMAG) ) | (_DENS | _PHAS);
                   NVarCC_FluBuffer = 0;
@@ -1606,9 +1613,33 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
                }
 #              endif
 
+//             total number of cell-centered variables required for interpolation
+               const int NVarCC_TotBuffer = NVarCC_FluBuffer + NVarCC_Tot - NVarCC_Flu;
+
+//             skip the first few variables in IntData_CC when NVarCC_TotBuffer is smaller than NVarCC_Int
+//             --> for example, when ConvertFluidToWave and TVarCC = (_DENS | _REAL | _IMAG),
+//                              NVarCC_FluBuffer = 2 (_DENS, _PHAS)
+//                              NVarCC_Flu = 3, NVarCC_Tot = 3, NVarCC_Int = 3,
+//                              NVarCC_TotBuffer = 2,
+//                              IntVarOffset = 1
+//             --> for example, when ConvertFluidToWave and TVarCC = _REAL,
+//                              NVarCC_FluBuffer = 2 (_DENS, _PHAS)
+//                              NVarCC_Flu = 1, NVarCC_Tot = 1, NVarCC_Int = 2
+//                              NVarCC_TotBuffer = 2,
+//                              IntVarOffset = 0
+//             --> right-align both the interpolated and requested variables in IntData_CC
+//                 so that fields following DENS/PHAS DENS/REAL/IMAG remain at the same offsets
+               const int IntVarOffset = NVarCC_Int - NVarCC_TotBuffer;
+#              ifdef GAMER_DEBUG
+               if ( IntVarOffset < 0 )
+                  Aux_Error( ERROR_INFO, "NVarCC_TotBuffer > NVarCC_Int !!\n" );
+#              endif
+
 //             (b2-3) perform interpolation and store the results in IntData_CC[] and IntData_FC[]
-               InterpolateGhostZone( lv-1, FaSibPID, IntData_CC, IntData_FC, IntData_CC_IntTime, Side, PrepTime, GhostSize,
-                                     IntScheme_CC, IntScheme_FC, NTSib, TSib, TVarCCBuffer, NVarCC_Tot, NVarCC_FluBuffer,
+               InterpolateGhostZone( lv-1, FaSibPID,
+                                     IntData_CC+(IntVarOffset*FSize3D_CC),
+                                     IntData_FC, IntData_CC_IntTime, Side, PrepTime, GhostSize,
+                                     IntScheme_CC, IntScheme_FC, NTSib, TSib, TVarCCBuffer, NVarCC_TotBuffer, NVarCC_FluBuffer,
                                      TVarCCIdxList_FluBuffer, NVarCC_Der, TVarCCList_Der, TVarFC, NVarFC_Tot, TVarFCIdxList,
                                      IntPhase, FluBC, PotBC, BC_Face, MinPres, MinTemp, MinEntr, DE_Consistency,
                                      (const real **)FInterface_Ptr );
@@ -1631,21 +1662,41 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
 
 #              if ( ELBDM_SCHEME == ELBDM_HYBRID )
 //             set target variables correctly to convert density and phase to real and imaginary parts
-               if ( ConvertWaveToFluid ) {
+               if ( ConvertFluidToWave ) {
 //                density and phase --> real and imaginary parts
-                  const int FSize3D_CC = FSize[0]*FSize[1]*FSize[2];
                   real Dens, Phase, Amp;
 
                   for (int k=0; k<loop[2]; k++) {  K2 = k + disp2[2];
                   for (int j=0; j<loop[1]; j++) {  J2 = j + disp2[1];
                                                    Idx2 = IDX321( disp2[0], J2, K2, FSize[0], FSize[1] );
                   for (int i=0; i<loop[0]; i++) {
-                     Dens  = IntData_CC_Ptr[ Idx2 ];
-                     Phase = IntData_CC_Ptr[ Idx2 + FSize3D_CC ];
+//                   the first two variables (after IntVarOffset) in IntData_CC are density and phase
+                     Dens  = IntData_CC_Ptr[ Idx2 + (IntVarOffset  )*FSize3D_CC ];
+                     Phase = IntData_CC_Ptr[ Idx2 + (IntVarOffset+1)*FSize3D_CC ];
+
+                     Dens  = FMAX( Dens, (real)0.0 ); // ensure a non-negative density before taking sqrt()
                      Amp   = SQRT( Dens );
 
-                     IntData_CC_Ptr[ Idx2               ] = Amp*COS( Phase );
-                     IntData_CC_Ptr[ Idx2  + FSize3D_CC ] = Amp*SIN( Phase );
+//                   convert density and phase back into wave
+//                   and in-place overwrite them with the correct order in IntData_CC according to TVarCC
+//                   the first NVarCC_IntExtra variables will not be overwritten
+//                   --> NVarCC_IntExtra is 1 if (TVarCC = _REAL) or (TVarCC = _IMAG)
+                     int OutVarIdx = NVarCC_IntExtra;
+                     if ( TVarCC & _DENS )
+                     {
+                        IntData_CC_Ptr[ Idx2 + OutVarIdx*FSize3D_CC ] = Dens;
+                        OutVarIdx ++;
+                     }
+                     if ( TVarCC & _REAL )
+                     {
+                        IntData_CC_Ptr[ Idx2 + OutVarIdx*FSize3D_CC ] = Amp*COS( Phase );
+                        OutVarIdx ++;
+                     }
+                     if ( TVarCC & _IMAG )
+                     {
+                        IntData_CC_Ptr[ Idx2 + OutVarIdx*FSize3D_CC ] = Amp*SIN( Phase );
+                     }
+
                      Idx2 ++;
                   }}}
                }
@@ -1653,6 +1704,8 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
 
 //             (b2-4) copy cell-centered data from IntData_CC[] to Data1PG_CC[]
 //             --> must get rid of NUseless-cell-wide useless data returned by InterpolateGhostZone()
+//             the first NVarCC_IntExtra variables in IntData_CC will not be returned
+               IntData_CC_Ptr += NVarCC_IntExtra*FSize3D_CC;
                for (int v=0; v<NVarCC_Tot; v++)
                {
                   for (int k=0; k<loop[2]; k++) {  K = k + disp1[2];  K2 = k + disp2[2];
@@ -1666,7 +1719,7 @@ void Prepare_PatchData( const int lv, const double PrepTime, real *OutputCC, rea
                   }}}
 
                   Data1PG_CC_Ptr += PGSize3D_CC;
-                  IntData_CC_Ptr += FSize[0]*FSize[1]*FSize[2];
+                  IntData_CC_Ptr += FSize3D_CC;
                }
 
 

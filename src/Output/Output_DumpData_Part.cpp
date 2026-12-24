@@ -115,7 +115,7 @@ void Output_DumpData_Part( const OptOutputPart_t Part, const bool BaseOnly, cons
    bool Der_PrepOutPG;
 
    real (*Der_FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ] = new real [Der_NP][NCOMP_TOTAL ][ CUBE(DER_NXT)            ];
-real (*Der_Out)               [ CUBE(PS1)                ] = new real         [DER_NOUT_MAX][ CUBE(PS1)                ];
+   real (*Der_Out)               [ CUBE(PS1)                ] = new real         [DER_NOUT_MAX][ CUBE(PS1)                ];
    real (*Der_Out_1PG)           [ CUBE(PS2)                ] = new real         [DER_NOUT_MAX][ CUBE(PS2)                ];
 #  ifdef MHD
    real (*Der_MagFC)[NCOMP_MAG  ][ (DER_NXT+1)*SQR(DER_NXT) ] = new real [Der_NP][NCOMP_MAG   ][ (DER_NXT+1)*SQR(DER_NXT) ];
@@ -138,7 +138,14 @@ real (*Der_Out)               [ CUBE(PS1)                ] = new real         [D
             fprintf( File, "#%10s %10s %10s %20s %20s %20s", "i", "j", "k", "x", "y", "z" );
 
             for (int v=0; v<NCOMP_TOTAL; v++)
-            fprintf( File, " %*s", StrLen_Flt, FieldLabel[v] );
+            {
+#              if (  ELBDM_SCHEME == ELBDM_HYBRID  &&  !defined( GAMER_DEBUG )  )
+//             do not store STUB field unless we are in debug mode
+               if ( v == STUB )   continue;
+#              endif
+
+               fprintf( File, " %*s", StrLen_Flt, FieldLabel[v] );
+            }
 
 #           ifdef MHD
             for (int v=0; v<NCOMP_MAG; v++)
@@ -333,12 +340,32 @@ void WriteFile( FILE *File, const int lv, const int PID, const int i, const int 
 
    for (int v=0; v<NCOMP_TOTAL; v++)   u[v] = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[v][k][j][i];
 
+// convert real/imag to density/phase in hybrid scheme
+#  if ( ELBDM_SCHEME == ELBDM_HYBRID )
+   if ( amr->use_wave_flag[lv] )
+   {
+      const real Re = u[REAL];
+      const real Im = u[IMAG];
+
+       u[PHAS] = SATAN2( Im, Re );
+       u[STUB] = (real)0.0;
+   }
+#  endif // # if ( ELBDM_SCHEME == ELBDM_HYBRID )
+
 // cell indices and coordinates
    fprintf( File, " %10d %10d %10d %20.14e %20.14e %20.14e",
             ii, jj, kk, (ii+scale_2)*dh_min, (jj+scale_2)*dh_min, (kk+scale_2)*dh_min );
 
 // output all variables in the fluid array
-   for (int v=0; v<NCOMP_TOTAL; v++)   fprintf( File, BlankPlusFormat_Flt, u[v] );
+   for (int v=0; v<NCOMP_TOTAL; v++)
+   {
+#     if (  ELBDM_SCHEME == ELBDM_HYBRID  &&  !defined( GAMER_DEBUG )  )
+//    do not store STUB field unless we are in debug mode
+      if ( v == STUB )   continue;
+#     endif
+
+      fprintf( File, BlankPlusFormat_Flt, u[v] );
+   }
 
 // magnetic field
 #  if ( MODEL == HYDRO )
@@ -530,6 +557,22 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
                       const int lv, const int PID, const bool PrepFluIn, const bool PrepOutPG )
 {
 
+   const bool AnyDerField = ( OPT__OUTPUT_USER_FIELD
+#                             if ( MODEL == HYDRO )
+                              ||  OPT__OUTPUT_DIVVEL  ||  OPT__OUTPUT_MACH
+#                             ifdef SUPPORT_GRACKLE
+                              ||  OPT__OUTPUT_GRACKLE_TEMP  ||  OPT__OUTPUT_GRACKLE_MU  ||  OPT__OUTPUT_GRACKLE_TCOOL
+#                             endif // #ifdef SUPPORT_GRACKLE
+#                             endif // #if ( MODEL == HYDRO )
+#                             if ( MODEL == ELBDM )
+                              ||  OPT__OUTPUT_ELBDM_VEL  ||  OPT__OUTPUT_ELBDM_Q_POT  ||  OPT__OUTPUT_ELBDM_Q_STRESS
+#                             endif // #if ( MODEL == ELBDM )
+                            );
+// exit earlier if no derived field exists
+   if ( !AnyDerField )
+      return;
+
+
    const double dh      = amr->dh[lv];
    const int    LocalID = PID % 8;
 
@@ -681,7 +724,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
          const int fv = v/3;
          const int vv = v%3;
          ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                             fv, vv, DER_GHOST_SIZE, dh );
+                             fv, vv, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
          OutFieldIdx += 1;
       }
@@ -696,7 +739,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
                     OutFieldIdx, NFieldOut, DER_NOUT_MAX );
 
       ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                          2, 0, DER_GHOST_SIZE, dh );
+                          2, 0, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
       OutFieldIdx += NFieldOut;
    }
@@ -712,7 +755,7 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
       for (int v=0; v<6; v++)
       {
          ELBDM_DerivedField( Out[OutFieldIdx], FluIn[LocalID][0],
-                             3, v, DER_GHOST_SIZE, dh );
+                             3, v, DER_GHOST_SIZE, dh, amr->use_wave_flag[lv] );
 
          OutFieldIdx += 1;
       }
