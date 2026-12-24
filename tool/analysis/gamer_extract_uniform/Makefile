@@ -35,7 +35,7 @@ SIMU_OPTION += -DSUPPORT_HDF5
 
 
 
-# siimulation parameters
+# simulation parameters
 #######################################################################################################
 NLEVEL        = 10        # level : 0 ~ NLEVEL-1
 NCOMP_PASSIVE = 0         # number of passive scalars
