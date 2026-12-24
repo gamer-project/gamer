@@ -138,7 +138,14 @@ real (*Der_Out)               [ CUBE(PS1)                ] = new real         [D
             fprintf( File, "#%10s %10s %10s %20s %20s %20s", "i", "j", "k", "x", "y", "z" );
 
             for (int v=0; v<NCOMP_TOTAL; v++)
-            fprintf( File, " %*s", StrLen_Flt, FieldLabel[v] );
+            {
+#              if (  ELBDM_SCHEME == ELBDM_HYBRID  &&  !defined( GAMER_DEBUG )  )
+//             do not store STUB field unless we are in debug mode
+               if ( v == STUB )   continue;
+#              endif
+
+               fprintf( File, " %*s", StrLen_Flt, FieldLabel[v] );
+            }
 
 #           ifdef MHD
             for (int v=0; v<NCOMP_MAG; v++)
@@ -333,12 +340,32 @@ void WriteFile( FILE *File, const int lv, const int PID, const int i, const int 
 
    for (int v=0; v<NCOMP_TOTAL; v++)   u[v] = amr->patch[ amr->FluSg[lv] ][lv][PID]->fluid[v][k][j][i];
 
+// convert real/imag to density/phase in hybrid scheme
+#  if ( ELBDM_SCHEME == ELBDM_HYBRID )
+   if ( amr->use_wave_flag[lv] )
+   {
+      const real Re = u[REAL];
+      const real Im = u[IMAG];
+
+       u[PHAS] = SATAN2( Im, Re );
+       u[STUB] = (real)0.0;
+   }
+#  endif // # if ( ELBDM_SCHEME == ELBDM_HYBRID )
+
 // cell indices and coordinates
    fprintf( File, " %10d %10d %10d %20.14e %20.14e %20.14e",
             ii, jj, kk, (ii+scale_2)*dh_min, (jj+scale_2)*dh_min, (kk+scale_2)*dh_min );
 
 // output all variables in the fluid array
-   for (int v=0; v<NCOMP_TOTAL; v++)   fprintf( File, BlankPlusFormat_Flt, u[v] );
+   for (int v=0; v<NCOMP_TOTAL; v++)
+   {
+#     if (  ELBDM_SCHEME == ELBDM_HYBRID  &&  !defined( GAMER_DEBUG )  )
+//    do not store STUB field unless we are in debug mode
+      if ( v == STUB )   continue;
+#     endif
+
+      fprintf( File, BlankPlusFormat_Flt, u[v] );
+   }
 
 // magnetic field
 #  if ( MODEL == HYDRO )
