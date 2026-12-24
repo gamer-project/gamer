@@ -26,6 +26,10 @@ static real GetMaxPhaseDerivative( const int lv );
 double ELBDM_GetTimeStep_Phase( const int lv )
 {
 
+// fluid levels in the hybrid scheme is not supported
+   if ( !amr->use_wave_flag[lv] )
+      return HUGE_NUMBER;
+
    real   MaxdS_dt;
    double dt;
 
@@ -54,6 +58,12 @@ double ELBDM_GetTimeStep_Phase( const int lv )
 //-------------------------------------------------------------------------------------------------------
 real GetMaxPhaseDerivative( const int lv )
 {
+
+//###REVISE: we should compute the derivative directly from the phase field
+//    Because the phase can rotate faster than what is resolved on fluid levels,
+//    reconstructing the wave function can lead to aliasing and incorrect derivative
+   if ( !amr->use_wave_flag[lv] )
+      return (real)0.0;
 
    const real Eps               = 1.0e-2;          // soften in the denominator for calculating dS_dt
    const bool IntPhase_No       = false;
@@ -104,13 +114,9 @@ real GetMaxPhaseDerivative( const int lv )
 #     pragma omp for reduction( max:MaxdS_dt ) schedule( runtime )
       for (int PID0=0; PID0<amr->NPatchComma[lv][1]; PID0+=NPG*8)
       {
-//       prepare real part with NGhost ghost zone on each side (any interpolation scheme can be used)
-         Prepare_PatchData( lv, Time[lv], &Flu_Array[0][REAL][0][0][0], NULL, NGhost, NPG, &PID0, _REAL, _NONE,
-                            INT_MINMOD1D, INT_NONE, UNIT_PATCHGROUP, NSIDE_06, IntPhase_No, OPT__BC_FLU, BC_POT_NONE,
-                            MinDens_No, MinPres_No, MinTemp_No, MinEntr_No, DE_Consistency_No );
 
-//       prepare imag part with NGhost ghost zone on each side (any interpolation scheme can be used)
-         Prepare_PatchData( lv, Time[lv], &Flu_Array[0][IMAG][0][0][0], NULL, NGhost, NPG, &PID0, _IMAG, _NONE,
+//       prepare real and imag parts with NGhost ghost zone on each side (any interpolation scheme can be used)
+         Prepare_PatchData( lv, Time[lv], &Flu_Array[0][REAL][0][0][0], NULL, NGhost, NPG, &PID0, _REAL|_IMAG, _NONE,
                             INT_MINMOD1D, INT_NONE, UNIT_PATCHGROUP, NSIDE_06, IntPhase_No, OPT__BC_FLU, BC_POT_NONE,
                             MinDens_No, MinPres_No, MinTemp_No, MinEntr_No, DE_Consistency_No );
 
@@ -126,6 +132,12 @@ real GetMaxPhaseDerivative( const int lv )
          for (int j=0; j<Size_Flu; j++)
          for (int i=0; i<Size_Flu; i++)
          {
+            const bool isInEdgeOrCorner = ( ( i < NGhost  ||  i >= Size_Flu-NGhost ) +
+                                            ( j < NGhost  ||  j >= Size_Flu-NGhost ) +
+                                            ( k < NGhost  ||  k >= Size_Flu-NGhost ) ) > 1;
+
+            if ( isInEdgeOrCorner )   continue;
+
             Re = Flu_Array[0][REAL][k][j][i];
             Im = Flu_Array[0][IMAG][k][j][i];
 
@@ -151,7 +163,7 @@ real GetMaxPhaseDerivative( const int lv )
             GradS[2]   = _Dens*(  Flu_Array[0][REAL][k][j][i]*( Flu_Array[0][IMAG][kp][j ][i ] -
                                                                 Flu_Array[0][IMAG][km][j ][i ] )
                                  -Flu_Array[0][IMAG][k][j][i]*( Flu_Array[0][REAL][kp][j ][i ] -
-                                                              Flu_Array[0][REAL][km][j ][i ] )  );
+                                                                Flu_Array[0][REAL][km][j ][i ] )  );
 
             LapAmp_Amp = _dh_sqr*( Flu_Array[0][AMP][kp][j ][i ] + Flu_Array[0][AMP][km][j ][i ] +
                                    Flu_Array[0][AMP][k ][jp][i ] + Flu_Array[0][AMP][k ][jm][i ] +
