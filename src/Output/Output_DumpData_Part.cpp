@@ -115,7 +115,7 @@ void Output_DumpData_Part( const OptOutputPart_t Part, const bool BaseOnly, cons
    bool Der_PrepOutPG;
 
    real (*Der_FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ] = new real [Der_NP][NCOMP_TOTAL ][ CUBE(DER_NXT)            ];
-real (*Der_Out)               [ CUBE(PS1)                ] = new real         [DER_NOUT_MAX][ CUBE(PS1)                ];
+   real (*Der_Out)               [ CUBE(PS1)                ] = new real         [DER_NOUT_MAX][ CUBE(PS1)                ];
    real (*Der_Out_1PG)           [ CUBE(PS2)                ] = new real         [DER_NOUT_MAX][ CUBE(PS2)                ];
 #  ifdef MHD
    real (*Der_MagFC)[NCOMP_MAG  ][ (DER_NXT+1)*SQR(DER_NXT) ] = new real [Der_NP][NCOMP_MAG   ][ (DER_NXT+1)*SQR(DER_NXT) ];
@@ -556,6 +556,22 @@ void GetDerivedField( real (*FluIn)[NCOMP_TOTAL][ CUBE(DER_NXT)            ],
                       real (*MagCC)             [ CUBE(DER_NXT)            ],
                       const int lv, const int PID, const bool PrepFluIn, const bool PrepOutPG )
 {
+
+   const bool AnyDerField = ( OPT__OUTPUT_USER_FIELD
+#                             if ( MODEL == HYDRO )
+                              ||  OPT__OUTPUT_DIVVEL  ||  OPT__OUTPUT_MACH
+#                             ifdef SUPPORT_GRACKLE
+                              ||  OPT__OUTPUT_GRACKLE_TEMP  ||  OPT__OUTPUT_GRACKLE_MU  ||  OPT__OUTPUT_GRACKLE_TCOOL
+#                             endif // #ifdef SUPPORT_GRACKLE
+#                             endif // #if ( MODEL == HYDRO )
+#                             if ( MODEL == ELBDM )
+                              ||  OPT__OUTPUT_ELBDM_VEL  ||  OPT__OUTPUT_ELBDM_Q_POT  ||  OPT__OUTPUT_ELBDM_Q_STRESS
+#                             endif // #if ( MODEL == ELBDM )
+                            );
+// exit earlier if no derived field exists
+   if ( !AnyDerField )
+      return;
+
 
    const double dh      = amr->dh[lv];
    const int    LocalID = PID % 8;
