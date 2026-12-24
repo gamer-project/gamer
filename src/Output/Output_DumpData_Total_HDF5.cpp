@@ -79,7 +79,7 @@ Procedure for outputting new variables:
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2517)
+// Function    :  Output_DumpData_Total_HDF5 (FormatVersion = 2519)
 // Description :  Output all simulation data in the HDF5 format, which can be used as a restart file
 //                or loaded by YT
 //
@@ -297,6 +297,10 @@ Procedure for outputting new variables:
 //                2516 : 2026/10/09 --> output SF_CREATE_STAR_CRITERIA, SF_CREATE_STAR_MASS_RATE, SF_CREATE_STAR_PAR_SPAWN,
 //                                             SF_CREATE_STAR_MAX_GAS_TEMP, SF_CREATE_STAR_MAX_GAS_JEANSL
 //                2517 : 2026/10/11 --> output INIT_T
+//                2518 : 2026/10/24 --> output particle gravitational potential
+//                2519 : 2026/12/15 --> output NEUTRINO_SCHEME, EOS_NUCLEAR options, GREP options, deleptonization options,
+//                                             lightbulb options, and leakage options
+//                                      remove SRC_DLEP_PROF_NVAR and SRC_DLEP_PROF_NBINMAX
 //-------------------------------------------------------------------------------------------------------
 void Output_DumpData_Total_HDF5( const char *FileName )
 {
@@ -1557,6 +1561,10 @@ void Output_DumpData_Total_HDF5( const char *FileName )
    real_par (*ParFltBuf1v1Lv)          = NULL;   // buffer storing the data of one particle floating-point attribute at one level
    long_par (*ParIntBuf1v1Lv)          = NULL;   // buffer storing the data of one particle integer        attribute at one level
    int        Par_NAtt_Mesh            = amr->Par->Mesh_Attr_Num;
+   int        Par_NAtt_Pot             = 0;   // whether to append the extra ParPot dataset (see below)
+#  if ( defined GRAVITY  &&  defined STORE_PAR_POT )
+   if ( OPT__OUTPUT_PAR_POT )   Par_NAtt_Pot = 1;
+#  endif
 
    long  GParID_Offset[NLEVEL];  // GParID = global particle index (==> unique for each particle)
    long  NParLv_AllRank[NLEVEL];
@@ -1607,9 +1615,18 @@ void Output_DumpData_Total_HDF5( const char *FileName )
       if ( H5_GroupID_Particle < 0 )   Aux_Error( ERROR_INFO, "failed to create the group \"%s\" !!\n", "Particle" );
 
 //    create the datasets of all particle attributes
-      for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh; v++)
+//    --> order: PAR_NATT_FLT_STORED built-in/user attributes, then Par_NAtt_Mesh mesh-mapped tracer
+//        attributes (if OPT__OUTPUT_PAR_MESH), then the extra ParPot attribute (if OPT__OUTPUT_PAR_POT)
+      for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh+Par_NAtt_Pot; v++)
       {
-         char *ParLabel = ( v < PAR_NATT_FLT_STORED ) ? ParAttFltLabel[v] : amr->Par->Mesh_Attr_Label[v - PAR_NATT_FLT_STORED];
+         char *ParLabel;
+         if      ( v < PAR_NATT_FLT_STORED )                 ParLabel = ParAttFltLabel[v];
+         else if ( v < PAR_NATT_FLT_STORED+Par_NAtt_Mesh )   ParLabel = amr->Par->Mesh_Attr_Label[v - PAR_NATT_FLT_STORED];
+#        if ( defined GRAVITY  &&  defined STORE_PAR_POT )
+         else                                                ParLabel = ParAttFltLabel[PAR_POT];
+#        else
+         else            Aux_Error( ERROR_INFO, "unreachable branch (v %d) !!\n", v );
+#        endif
 
          H5_SetID_ParFltData = H5Dcreate( H5_GroupID_Particle, ParLabel, H5T_GAMER_REAL_PAR, H5_SpaceID_ParData,
                                           H5P_DEFAULT, H5_DataCreatePropList, H5P_DEFAULT );
@@ -1665,7 +1682,8 @@ void Output_DumpData_Total_HDF5( const char *FileName )
 
 //       output one particle floating-point attribute at one level in one rank at a time
 //       --> skip the last PAR_NATT_FLT_UNSTORED floating-point attributes since we do not want to store them on disk
-         for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh; v++)
+//           (except the extra ParPot attribute appended after the mesh-mapped ones, when OPT__OUTPUT_PAR_POT)
+         for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh+Par_NAtt_Pot; v++)
          {
 //          6-3-3. collect particle data from all patches at the current target level
             NParInBuf = 0;
@@ -1680,14 +1698,28 @@ void Output_DumpData_Total_HDF5( const char *FileName )
                   Aux_Error( ERROR_INFO, "lv %d, NParInBuf (%ld) >= NPar_Lv (%ld) !!\n", lv, NParInBuf, amr->Par->NPar_Lv[lv] );
 #              endif
 
-               ParFltBuf1v1Lv[ NParInBuf ++ ] = ( v < PAR_NATT_FLT_STORED )
-                                              ? amr->Par->AttributeFlt[v]                      [ParID]
-                                              : amr->Par->Mesh_Attr   [v - PAR_NATT_FLT_STORED][ParID];
+               real_par ParFltVal;
+               if      ( v < PAR_NATT_FLT_STORED )                 ParFltVal = amr->Par->AttributeFlt[v][ParID];
+               else if ( v < PAR_NATT_FLT_STORED+Par_NAtt_Mesh )   ParFltVal = amr->Par->Mesh_Attr[v - PAR_NATT_FLT_STORED][ParID];
+#              if ( defined GRAVITY  &&  defined STORE_PAR_POT )
+               else                                                ParFltVal = amr->Par->Pot[ParID];
+#              else
+               else            Aux_Error( ERROR_INFO, "unreachable branch (v %d) !!\n", v );
+#              endif
+
+               ParFltBuf1v1Lv[ NParInBuf ++ ] = ParFltVal;
             }
 
 
 //          6-3-4. write data to disk
-            char *ParLabel = ( v < PAR_NATT_FLT_STORED ) ? ParAttFltLabel[v] : amr->Par->Mesh_Attr_Label[v - PAR_NATT_FLT_STORED];
+            char *ParLabel;
+            if      ( v < PAR_NATT_FLT_STORED )                 ParLabel = ParAttFltLabel[v];
+            else if ( v < PAR_NATT_FLT_STORED+Par_NAtt_Mesh )   ParLabel = amr->Par->Mesh_Attr_Label[v - PAR_NATT_FLT_STORED];
+#           if ( defined GRAVITY  &&  defined STORE_PAR_POT )
+            else                                                ParLabel = ParAttFltLabel[PAR_POT];
+#           else
+            else            Aux_Error( ERROR_INFO, "unreachable branch (v %d) !!\n", v );
+#           endif
 
             H5_SetID_ParFltData = H5Dopen( H5_GroupID_Particle, ParLabel, H5P_DEFAULT );
 
@@ -1696,7 +1728,7 @@ void Output_DumpData_Total_HDF5( const char *FileName )
                Aux_Error( ERROR_INFO, "failed to write a particle floating-point attribute (lv %d, v %d) !!\n", lv, v );
 
             H5_Status = H5Dclose( H5_SetID_ParFltData );
-         } // for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh; v++)
+         } // for (int v=0; v<PAR_NATT_FLT_STORED+Par_NAtt_Mesh+Par_NAtt_Pot; v++)
 
 //       output one particle integer attribute at one level in one rank at a time
 //       --> skip the last PAR_NATT_INT_UNSTORED integer attributes since we do not want to store them on disk
@@ -1883,7 +1915,7 @@ void FillIn_KeyInfo( KeyInfo_t &KeyInfo, const int NFieldStored )
 
    const time_t CalTime = time( NULL );   // calendar time
 
-   KeyInfo.FormatVersion        = 2517;
+   KeyInfo.FormatVersion        = 2519;
    KeyInfo.Model                = MODEL;
    KeyInfo.NLevel               = NLEVEL;
    KeyInfo.NCompFluid           = NCOMP_FLUID;
@@ -1894,6 +1926,10 @@ void FillIn_KeyInfo( KeyInfo_t &KeyInfo, const int NFieldStored )
 #  ifdef GRAVITY
    KeyInfo.AveDens_Init         = AveDensity_Init;
    KeyInfo.Gravity              = 1;
+#  ifdef GREP
+   for (int d=0; d<3; d++)
+      KeyInfo.GREP_Center[d]    = GREP_Center[d];
+#  endif
 #  else
    KeyInfo.Gravity              = 0;
 #  endif
@@ -2174,6 +2210,12 @@ void FillIn_Makefile( Makefile_t &Makefile )
    Makefile.UnsplitGravity         = 0;
 #  endif
 
+#  ifdef GREP
+   Makefile.Grep                   = 1;
+#  else
+   Makefile.Grep                   = 0;
+#  endif
+
 #  endif // #ifdef GRAVITY
 
 #  if   ( MODEL == HYDRO )
@@ -2224,10 +2266,21 @@ void FillIn_Makefile( Makefile_t &Makefile )
    Makefile.BarotropicEoS          = 0;
 #  endif
 
+#  if ( EOS == EOS_NUCLEAR )
+   Makefile.NucTableMode           = NUC_TABLE_MODE;
+   Makefile.NucSolver              = NUC_EOS_SOLVER;
+#  endif
+
 #  ifdef EXACT_COOLING
    Makefile.ExactCooling           = 1;
 #  else
    Makefile.ExactCooling           = 0;
+#  endif
+
+#  ifdef NEUTRINO_SCHEME
+   Makefile.NeutrinoScheme         = NEUTRINO_SCHEME;
+#  else
+   Makefile.NeutrinoScheme         = 0;
 #  endif
 
 
@@ -2274,6 +2327,11 @@ void FillIn_Makefile( Makefile_t &Makefile )
    Makefile.StoreParAcc            = 1;
 #  else
    Makefile.StoreParAcc            = 0;
+#  endif
+#  ifdef STORE_PAR_POT
+   Makefile.StoreParPot            = 1;
+#  else
+   Makefile.StoreParPot            = 0;
 #  endif
 
 #  ifdef STAR_FORMATION
@@ -2369,6 +2427,9 @@ void FillIn_SymConst( SymConst_t &SymConst )
    SymConst.Gra_BlockSize        = GRA_BLOCK_SIZE;
    SymConst.ExtPotNAuxMax        = EXT_POT_NAUX_MAX;
    SymConst.ExtAccNAuxMax        = EXT_ACC_NAUX_MAX;
+#  ifdef GREP
+   SymConst.ExtPotGREPNAuxMax    = EXT_POT_GREP_NAUX_MAX;
+#  endif
    SymConst.ExtPotNGeneMax       = EXT_POT_NGENE_MAX;
 
 #  if   ( POT_SCHEME == SOR )
@@ -2571,8 +2632,6 @@ void FillIn_SymConst( SymConst_t &SymConst )
    SymConst.Src_Nxt              = SRC_NXT;
 #  if ( MODEL == HYDRO )
    SymConst.Src_NAuxDlep         = SRC_NAUX_DLEP;
-   SymConst.Src_DlepProfNVar     = SRC_DLEP_PROF_NVAR;
-   SymConst.Src_DlepProfNBinMax  = SRC_DLEP_PROF_NBINMAX;
 #  endif
    SymConst.Src_NAuxUser         = SRC_NAUX_USER;
 
@@ -2659,6 +2718,9 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
    InputPara.Par_IntegTracer         = amr->Par->IntegTracer;
    InputPara.Par_ImproveAcc          = amr->Par->ImproveAcc;
    InputPara.Par_PredictPos          = amr->Par->PredictPos;
+#  ifdef GRAVITY
+   InputPara.Opt__Output_Par_Pot     = OPT__OUTPUT_PAR_POT;
+#  endif
    InputPara.Par_RemoveCell          = amr->Par->RemoveCell;
    InputPara.Opt__FreezePar          = OPT__FREEZE_PAR;
    InputPara.Par_GhostSize           = amr->Par->GhostSize;
@@ -2812,6 +2874,11 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
    InputPara.MolecularWeight         = MOLECULAR_WEIGHT;
    InputPara.MuNorm                  = MU_NORM;
    InputPara.IsoTemp                 = ISO_TEMP;
+#  if ( EOS == EOS_NUCLEAR )
+   InputPara.Nuc_Table               = NUC_TABLE;
+   InputPara.Nuc_IntScheme_Main      = NUC_INT_SCHEME_MAIN;
+   InputPara.Nuc_IntScheme_Aux       = NUC_INT_SCHEME_AUX;
+#  endif
    InputPara.MinMod_Coeff            = MINMOD_COEFF;
    InputPara.MinMod_MaxIter          = MINMOD_MAX_ITER;
    InputPara.Opt__LR_Limiter         = OPT__LR_LIMITER;
@@ -2911,9 +2978,11 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
 #  endif
    InputPara.Pot_GPU_NPGroup         = POT_GPU_NPGROUP;
    InputPara.Opt__GraP5Gradient      = OPT__GRA_P5_GRADIENT;
+   InputPara.Opt__GravityExtraMass   = OPT__GRAVITY_EXTRA_MASS;
    InputPara.Opt__SelfGravity        = OPT__SELF_GRAVITY;
    InputPara.Opt__ExtAcc             = OPT__EXT_ACC;
    InputPara.Opt__ExtPot             = OPT__EXT_POT;
+
    InputPara.ExtPotTable_Name        = EXT_POT_TABLE_NAME;
    for (int d=0; d<3; d++)
    InputPara.ExtPotTable_NPoint[d]   = EXT_POT_TABLE_NPOINT[d];
@@ -2922,17 +2991,48 @@ void FillIn_InputPara( InputPara_t &InputPara, const int NFieldStored, char Fiel
    for (int d=0; d<3; d++)
    InputPara.ExtPotTable_EdgeL[d]    = EXT_POT_TABLE_EDGEL[d];
    InputPara.ExtPotTable_Float8      = EXT_POT_TABLE_FLOAT8;
-   InputPara.Opt__GravityExtraMass   = OPT__GRAVITY_EXTRA_MASS;
+
+#  ifdef GREP
+   InputPara.GREP_Center_Method      = GREP_CENTER_METHOD;
+   InputPara.GREP_MaxIter            = GREP_MAXITER;
+   InputPara.GREP_LogBin             = GREP_LOGBIN;
+   InputPara.GREP_LogBinRatio        = GREP_LOGBINRATIO;
+   InputPara.GREP_MaxRadius          = GREP_MAXRADIUS;
+   InputPara.GREP_MinBinSize         = GREP_MINBINSIZE;
+   InputPara.GREP_Opt_FixUp          = GREP_OPT_FIXUP;
+   InputPara.GREP_Opt_Pres           = GREP_OPT_PRES;
 #  endif
+#  endif // #ifdef GRAVITY
 
 // source terms
+#  if ( MODEL == HYDRO )
    InputPara.Src_Deleptonization     = SrcTerms.Deleptonization;
-   InputPara.Src_User                = SrcTerms.User;
+   InputPara.Src_Dlep_Enu            = SrcTerms.Dlep_Enu;
+   InputPara.Src_Dlep_Rho1           = SrcTerms.Dlep_Rho1;
+   InputPara.Src_Dlep_Rho2           = SrcTerms.Dlep_Rho2;
+   InputPara.Src_Dlep_Ye1            = SrcTerms.Dlep_Ye1;
+   InputPara.Src_Dlep_Ye2            = SrcTerms.Dlep_Ye2;
+   InputPara.Src_Dlep_Yec            = SrcTerms.Dlep_Yec;
+   InputPara.Src_Lightbulb           = SrcTerms.Lightbulb;
+   InputPara.Src_Lightbulb_Lnue      = SrcTerms.Lightbulb_Lnue;
+   InputPara.Src_Lightbulb_Tnue      = SrcTerms.Lightbulb_Tnue;
+   InputPara.Src_Leakage             = SrcTerms.Leakage;
+   InputPara.Src_Leakage_NRadius     = SrcTerms.Leakage_NRadius;
+   InputPara.Src_Leakage_NTheta      = SrcTerms.Leakage_NTheta;
+   InputPara.Src_Leakage_NPhi        = SrcTerms.Leakage_NPhi;
+   InputPara.Src_Leakage_BinSize_Rad = SrcTerms.Leakage_BinSize_Radius*UNIT_L;
+   InputPara.Src_Leakage_RadMax      = SrcTerms.Leakage_RadiusMax*UNIT_L;
+   InputPara.Src_Leakage_RadMin_Log  = SrcTerms.Leakage_RadiusMin_Log*UNIT_L;
+   InputPara.Src_Leakage_NuHeat      = SrcTerms.Leakage_NuHeat;
+   InputPara.Src_Leakage_NuHeat_Fac  = SrcTerms.Leakage_NuHeat_Fac;
+   InputPara.Src_Leakage_Opt_Temp    = SrcTerms.Leakage_Opt_Temp;
+#  endif
    InputPara.Src_ExactCooling        = SrcTerms.ExactCooling;
 #  ifdef EXACT_COOLING
    InputPara.Src_EC_TEF_N            = SrcTerms.EC_TEF_N;
    InputPara.Src_EC_dtCoef           = SrcTerms.EC_dtCoef;
 #  endif
+   InputPara.Src_User                = SrcTerms.User;
    InputPara.Src_GPU_NPGroup         = SRC_GPU_NPGROUP;
 
 // Grackle
@@ -3339,7 +3439,10 @@ void GetCompound_KeyInfo( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "dTime_AllLv",          HOFFSET(KeyInfo_t,dTime_AllLv         ), H5_TypeID_Arr_NLvDouble );
 #  ifdef GRAVITY
    H5Tinsert( H5_TypeID, "AveDens_Init",         HOFFSET(KeyInfo_t,AveDens_Init        ), H5T_NATIVE_DOUBLE       );
+#  ifdef GREP
+   H5Tinsert( H5_TypeID, "GREP_Center",          HOFFSET(KeyInfo_t,GREP_Center         ), H5_TypeID_Arr_3Double   );
 #  endif
+#  endif // #ifdef GRAVITY
 #  if ( ELBDM_SCHEME == ELBDM_HYBRID )
    H5Tinsert( H5_TypeID, "UseWaveScheme",        HOFFSET(KeyInfo_t,UseWaveScheme       ), H5_TypeID_Arr_NLvInt    );
 #  endif
@@ -3418,6 +3521,7 @@ void GetCompound_Makefile( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "PotScheme",              HOFFSET(Makefile_t,PotScheme              ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "StorePotGhost",          HOFFSET(Makefile_t,StorePotGhost          ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "UnsplitGravity",         HOFFSET(Makefile_t,UnsplitGravity         ), H5T_NATIVE_INT );
+   H5Tinsert( H5_TypeID, "Grep",                   HOFFSET(Makefile_t,Grep                   ), H5T_NATIVE_INT );
 #  endif
 
 #  if   ( MODEL == HYDRO )
@@ -3434,7 +3538,12 @@ void GetCompound_Makefile( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "CosmicRay",              HOFFSET(Makefile_t,CosmicRay              ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "EoS",                    HOFFSET(Makefile_t,EoS                    ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "BarotropicEoS",          HOFFSET(Makefile_t,BarotropicEoS          ), H5T_NATIVE_INT );
+#  if ( EOS == EOS_NUCLEAR )
+   H5Tinsert( H5_TypeID, "NucTableMode",           HOFFSET(Makefile_t,NucTableMode           ), H5T_NATIVE_INT );
+   H5Tinsert( H5_TypeID, "NucSolver",              HOFFSET(Makefile_t,NucSolver              ), H5T_NATIVE_INT );
+#  endif
    H5Tinsert( H5_TypeID, "ExactCooling",           HOFFSET(Makefile_t,ExactCooling           ), H5T_NATIVE_INT );
+   H5Tinsert( H5_TypeID, "NeutrinoScheme",         HOFFSET(Makefile_t,NeutrinoScheme         ), H5T_NATIVE_INT );
 
 #  elif ( MODEL == ELBDM )
    H5Tinsert( H5_TypeID, "ELBDMScheme",            HOFFSET(Makefile_t,ELBDMScheme            ), H5T_NATIVE_INT );
@@ -3451,6 +3560,7 @@ void GetCompound_Makefile( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "MassiveParticles",       HOFFSET(Makefile_t,MassiveParticles       ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "Tracer",                 HOFFSET(Makefile_t,Tracer                 ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "StoreParAcc",            HOFFSET(Makefile_t,StoreParAcc            ), H5T_NATIVE_INT );
+   H5Tinsert( H5_TypeID, "StoreParPot",            HOFFSET(Makefile_t,StoreParPot            ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "StarFormation",          HOFFSET(Makefile_t,StarFormation          ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "Feedback",               HOFFSET(Makefile_t,Feedback               ), H5T_NATIVE_INT );
    H5Tinsert( H5_TypeID, "Par_NAttFltUser",        HOFFSET(Makefile_t,Par_NAttFltUser        ), H5T_NATIVE_INT );
@@ -3521,6 +3631,9 @@ void GetCompound_SymConst( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "Gra_BlockSize",        HOFFSET(SymConst_t,Gra_BlockSize       ), H5T_NATIVE_INT    );
    H5Tinsert( H5_TypeID, "ExtPotNAuxMax",        HOFFSET(SymConst_t,ExtPotNAuxMax       ), H5T_NATIVE_INT    );
    H5Tinsert( H5_TypeID, "ExtAccNAuxMax",        HOFFSET(SymConst_t,ExtAccNAuxMax       ), H5T_NATIVE_INT    );
+#  ifdef GREP
+   H5Tinsert( H5_TypeID, "ExtPotGREPNAuxMax",    HOFFSET(SymConst_t,ExtPotGREPNAuxMax   ), H5T_NATIVE_INT    );
+#  endif
    H5Tinsert( H5_TypeID, "ExtPotNGeneMax",       HOFFSET(SymConst_t,ExtPotNGeneMax      ), H5T_NATIVE_INT    );
 #  if   ( POT_SCHEME == SOR )
    H5Tinsert( H5_TypeID, "Pot_BlockSize_z",      HOFFSET(SymConst_t,Pot_BlockSize_z     ), H5T_NATIVE_INT    );
@@ -3620,8 +3733,6 @@ void GetCompound_SymConst( hid_t &H5_TypeID )
    H5Tinsert( H5_TypeID, "Src_Nxt",              HOFFSET(SymConst_t,Src_Nxt             ), H5T_NATIVE_INT    );
 #  if ( MODEL == HYDRO )
    H5Tinsert( H5_TypeID, "Src_NAuxDlep",         HOFFSET(SymConst_t,Src_NAuxDlep        ), H5T_NATIVE_INT    );
-   H5Tinsert( H5_TypeID, "Src_DlepProfNVar",     HOFFSET(SymConst_t,Src_DlepProfNVar    ), H5T_NATIVE_INT    );
-   H5Tinsert( H5_TypeID, "Src_DlepProfNBinMax",  HOFFSET(SymConst_t,Src_DlepProfNBinMax ), H5T_NATIVE_INT    );
 #  endif
    H5Tinsert( H5_TypeID, "Src_NAuxUser",         HOFFSET(SymConst_t,Src_NAuxUser        ), H5T_NATIVE_INT    );
 
@@ -3756,6 +3867,9 @@ void GetCompound_InputPara( hid_t &H5_TypeID, const int NFieldStored )
    H5Tinsert( H5_TypeID, "Par_IntegTracer",         HOFFSET(InputPara_t,Par_IntegTracer        ), H5T_NATIVE_INT     );
    H5Tinsert( H5_TypeID, "Par_ImproveAcc",          HOFFSET(InputPara_t,Par_ImproveAcc         ), H5T_NATIVE_INT     );
    H5Tinsert( H5_TypeID, "Par_PredictPos",          HOFFSET(InputPara_t,Par_PredictPos         ), H5T_NATIVE_INT     );
+#  ifdef GRAVITY
+   H5Tinsert( H5_TypeID, "Opt__Output_Par_Pot",     HOFFSET(InputPara_t,Opt__Output_Par_Pot    ), H5T_NATIVE_INT     );
+#  endif
    H5Tinsert( H5_TypeID, "Par_RemoveCell",          HOFFSET(InputPara_t,Par_RemoveCell         ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "Opt__FreezePar",          HOFFSET(InputPara_t,Opt__FreezePar         ), H5T_NATIVE_INT     );
    H5Tinsert( H5_TypeID, "Par_GhostSize",           HOFFSET(InputPara_t,Par_GhostSize          ), H5T_NATIVE_INT     );
@@ -3927,6 +4041,11 @@ void GetCompound_InputPara( hid_t &H5_TypeID, const int NFieldStored )
    H5Tinsert( H5_TypeID, "MolecularWeight",         HOFFSET(InputPara_t,MolecularWeight        ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "MuNorm",                  HOFFSET(InputPara_t,MuNorm                 ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "IsoTemp",                 HOFFSET(InputPara_t,IsoTemp                ), H5T_NATIVE_DOUBLE  );
+#  if ( EOS == EOS_NUCLEAR )
+   H5Tinsert( H5_TypeID, "Nuc_Table",               HOFFSET(InputPara_t,Nuc_Table              ), H5_TypeID_VarStr   );
+   H5Tinsert( H5_TypeID, "Nuc_IntScheme_Main",      HOFFSET(InputPara_t,Nuc_IntScheme_Main     ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "Nuc_IntScheme_Aux",       HOFFSET(InputPara_t,Nuc_IntScheme_Aux      ), H5T_NATIVE_INT     );
+#  endif
    H5Tinsert( H5_TypeID, "MinMod_Coeff",            HOFFSET(InputPara_t,MinMod_Coeff           ), H5T_NATIVE_DOUBLE  );
    H5Tinsert( H5_TypeID, "MinMod_MaxIter",          HOFFSET(InputPara_t,MinMod_MaxIter         ), H5T_NATIVE_INT     );
    H5Tinsert( H5_TypeID, "Opt__LR_Limiter",         HOFFSET(InputPara_t,Opt__LR_Limiter        ), H5T_NATIVE_INT     );
@@ -4037,26 +4156,59 @@ void GetCompound_InputPara( hid_t &H5_TypeID, const int NFieldStored )
 #  endif
    H5Tinsert( H5_TypeID, "Pot_GPU_NPGroup",         HOFFSET(InputPara_t,Pot_GPU_NPGroup        ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Opt__GraP5Gradient",      HOFFSET(InputPara_t,Opt__GraP5Gradient     ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Opt__GravityExtraMass",   HOFFSET(InputPara_t,Opt__GravityExtraMass  ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Opt__SelfGravity",        HOFFSET(InputPara_t,Opt__SelfGravity       ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Opt__ExtAcc",             HOFFSET(InputPara_t,Opt__ExtAcc            ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Opt__ExtPot",             HOFFSET(InputPara_t,Opt__ExtPot            ), H5T_NATIVE_INT              );
+
    H5Tinsert( H5_TypeID, "ExtPotTable_Name",        HOFFSET(InputPara_t,ExtPotTable_Name       ), H5_TypeID_VarStr            );
    H5Tinsert( H5_TypeID, "ExtPotTable_NPoint",      HOFFSET(InputPara_t,ExtPotTable_NPoint     ), H5_TypeID_Arr_3Int          );
    H5Tinsert( H5_TypeID, "ExtPotTable_dh",          HOFFSET(InputPara_t,ExtPotTable_dh         ), H5_TypeID_Arr_3Double       );
    H5Tinsert( H5_TypeID, "ExtPotTable_EdgeL",       HOFFSET(InputPara_t,ExtPotTable_EdgeL      ), H5_TypeID_Arr_3Double       );
    H5Tinsert( H5_TypeID, "ExtPotTable_Float8",      HOFFSET(InputPara_t,ExtPotTable_Float8     ), H5T_NATIVE_INT              );
-   H5Tinsert( H5_TypeID, "Opt__GravityExtraMass",   HOFFSET(InputPara_t,Opt__GravityExtraMass  ), H5T_NATIVE_INT              );
+
+#  ifdef GREP
+   H5Tinsert( H5_TypeID, "GREP_Center_Method",      HOFFSET(InputPara_t,GREP_Center_Method     ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "GREP_MaxIter",            HOFFSET(InputPara_t,GREP_MaxIter           ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "GREP_LogBin",             HOFFSET(InputPara_t,GREP_LogBin            ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "GREP_LogBinRatio",        HOFFSET(InputPara_t,GREP_LogBinRatio       ), H5T_NATIVE_DOUBLE  );
+   H5Tinsert( H5_TypeID, "GREP_MaxRadius",          HOFFSET(InputPara_t,GREP_MaxRadius         ), H5T_NATIVE_DOUBLE  );
+   H5Tinsert( H5_TypeID, "GREP_MinBinSize",         HOFFSET(InputPara_t,GREP_MinBinSize        ), H5T_NATIVE_DOUBLE  );
+   H5Tinsert( H5_TypeID, "GREP_Opt_FixUp",          HOFFSET(InputPara_t,GREP_Opt_FixUp         ), H5T_NATIVE_INT     );
+   H5Tinsert( H5_TypeID, "GREP_Opt_Pres",           HOFFSET(InputPara_t,GREP_Opt_Pres          ), H5T_NATIVE_INT     );
+#  endif
 #  endif // #ifdef GRAVITY
 
 // source terms
+#  if ( MODEL == HYDRO )
    H5Tinsert( H5_TypeID, "Src_Deleptonization",     HOFFSET(InputPara_t,Src_Deleptonization    ), H5T_NATIVE_INT              );
-   H5Tinsert( H5_TypeID, "Src_User",                HOFFSET(InputPara_t,Src_User               ), H5T_NATIVE_INT              );
-   H5Tinsert( H5_TypeID, "Src_GPU_NPGroup",         HOFFSET(InputPara_t,Src_GPU_NPGroup        ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Enu",            HOFFSET(InputPara_t,Src_Dlep_Enu           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Rho1",           HOFFSET(InputPara_t,Src_Dlep_Rho1          ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Rho2",           HOFFSET(InputPara_t,Src_Dlep_Rho2          ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Ye1",            HOFFSET(InputPara_t,Src_Dlep_Ye1           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Ye2",            HOFFSET(InputPara_t,Src_Dlep_Ye2           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Dlep_Yec",            HOFFSET(InputPara_t,Src_Dlep_Yec           ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb",           HOFFSET(InputPara_t,Src_Lightbulb          ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb_Lnue",      HOFFSET(InputPara_t,Src_Lightbulb_Lnue     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Lightbulb_Tnue",      HOFFSET(InputPara_t,Src_Lightbulb_Tnue     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage",             HOFFSET(InputPara_t,Src_Leakage            ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NRadius",     HOFFSET(InputPara_t,Src_Leakage_NRadius    ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NTheta",      HOFFSET(InputPara_t,Src_Leakage_NTheta     ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NPhi",        HOFFSET(InputPara_t,Src_Leakage_NPhi       ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_BinSize_Rad", HOFFSET(InputPara_t,Src_Leakage_BinSize_Rad), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_RadMax",      HOFFSET(InputPara_t,Src_Leakage_RadMax     ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_RadMin_Log",  HOFFSET(InputPara_t,Src_Leakage_RadMin_Log ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NuHeat",      HOFFSET(InputPara_t,Src_Leakage_NuHeat     ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_Leakage_NuHeat_Fac",  HOFFSET(InputPara_t,Src_Leakage_NuHeat_Fac ), H5T_NATIVE_DOUBLE           );
+   H5Tinsert( H5_TypeID, "Src_Leakage_Opt_Temp",    HOFFSET(InputPara_t,Src_Leakage_Opt_Temp   ), H5T_NATIVE_INT              );
+#  endif
    H5Tinsert( H5_TypeID, "Src_ExactCooling",        HOFFSET(InputPara_t,Src_ExactCooling       ), H5T_NATIVE_INT              );
 #  ifdef EXACT_COOLING
    H5Tinsert( H5_TypeID, "Src_EC_TEF_N",            HOFFSET(InputPara_t,Src_EC_TEF_N           ), H5T_NATIVE_INT              );
    H5Tinsert( H5_TypeID, "Src_EC_dtCoef",           HOFFSET(InputPara_t,Src_EC_dtCoef          ), H5T_NATIVE_DOUBLE           );
 #  endif
+   H5Tinsert( H5_TypeID, "Src_User",                HOFFSET(InputPara_t,Src_User               ), H5T_NATIVE_INT              );
+   H5Tinsert( H5_TypeID, "Src_GPU_NPGroup",         HOFFSET(InputPara_t,Src_GPU_NPGroup        ), H5T_NATIVE_INT              );
 
 // Grackle
 #  ifdef SUPPORT_GRACKLE

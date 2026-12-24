@@ -96,6 +96,7 @@ const TestProbID_t
    TESTPROB_HYDRO_GRACKLE_TEST                 =   24,
    TESTPROB_HYDRO_PARTICLE_FLAG                =   25,
    TESTPROB_HYDRO_STAR_FORMATION_THRESHOLD     =   26,
+   TESTPROB_HYDRO_CCSN                         =   50,
    TESTPROB_HYDRO_BARRED_POT                   =   51,
    TESTPROB_HYDRO_JET_ICM_WALL                 =   52,
    TESTPROB_HYDRO_CDM_LSS                      =  100,
@@ -443,7 +444,23 @@ typedef int OptExtPot_t;
 const OptExtPot_t
    EXT_POT_NONE  = 0,
    EXT_POT_FUNC  = 1,
-   EXT_POT_TABLE = 2;
+   EXT_POT_TABLE = 2,
+   EXT_POT_GREP  = 3;
+
+
+// effective GR potential
+typedef int GREP_PresScheme_t;
+const GREP_PresScheme_t
+   GREP_PRES_INDIVCELL = 1,
+   GREP_PRES_BINDATA   = 2;
+
+typedef int GREP_Center_t;
+const GREP_Center_t
+   GREP_CENTER_NONE = 0,
+   GREP_CENTER_BOX  = 1,
+   GREP_CENTER_DENS = 2,
+   GREP_CENTER_POT  = 3,
+   GREP_CENTER_COM  = 4;
 
 
 // different usages of external potential when computing total potential on level Lv
@@ -608,6 +625,15 @@ const PatchType_t
    PATCH_LEAF_PLUS_MAXNONLEAF = 3;
 
 
+// nuclear EoS interpolation schemes
+#if ( MODEL == HYDRO  &&  EOS == EOS_NUCLEAR )
+typedef int Nuc_IntScheme_t;
+const Nuc_IntScheme_t
+   NUC_INT_LINEAR = 1,
+   NUC_INT_CUBIC  = 2;
+#endif
+
+
 // options in Aux_FindExtrema()
 typedef int ExtremaMode_t;
 const ExtremaMode_t
@@ -628,6 +654,18 @@ const SameInterfaceB_t
    SAME_INTERFACE_B_DEFAULT = -1,
    SAME_INTERFACE_B_NO      = 0,
    SAME_INTERFACE_B_YES     = 1;
+
+
+// leakage source term
+typedef int Leakage_TempScheme_t;
+const Leakage_TempScheme_t
+   LEAK_TEMP_INDCELL = 1,
+   LEAK_TEMP_BINDATA = 2;
+
+typedef int Leakage_Mode_t;
+const Leakage_Mode_t
+   LEAK_MODE_EVOLVE = 1,
+   LEAK_MODE_RECORD = 2;
 
 
 // function pointers

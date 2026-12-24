@@ -46,6 +46,10 @@ void Aux_FindExtrema( Extrema_t *Extrema, const ExtremaMode_t Mode, const int Mi
                       const PatchType_t PatchType );
 void Aux_FindWeightedAverageCenter( double WeightedAverageCenter[], const double Center_ref[], const double MaxR, const double MinWD,
                                     const long WeightingDensityField, const double TolErrR, const int MaxIter, double *FinaldR, int *FinalNIter );
+void Aux_ComputeRay( Profile_t *Ray[], const double Center[], const double Edge[],
+                     const int NRadius_Linear, const int NRadius, const int NTheta, const int NPhi,
+                     const double BinSize_Linear, const double MaxRad_Linear, const double MaxRad,
+                     const long TVarBitIdx[], const int NProf, const double PrepTimeIn );
 #ifndef SERIAL
 void Aux_Record_BoundaryPatch( const int lv, int *NList, int **IDList, int **PosList );
 #endif
@@ -474,6 +478,8 @@ void Poi_Prepare_Rho( const int lv, const double PrepTime, real h_Rho_Array_P[][
 #ifdef STORE_POT_GHOST
 void Poi_StorePotWithGhostZone( const int lv, const int PotSg, const bool AllPatch );
 #endif
+void CPU_ComputeGREP( const int lv, const double Time, const Profile_t *DensAve, const Profile_t *EngyAve,
+                      const Profile_t *VrAve, const Profile_t *PresAve, Profile_t *EffPot );
 #endif // #ifdef GRAVITY
 
 
@@ -746,6 +752,7 @@ void Par_UpdateParticle( const int lv, const double TimeNew, const double TimeOl
                          const bool StoreAcc, const bool UseStoredAcc );
 void Par_UpdateTracerParticle( const int lv, const double TimeNew, const double TimeOld,
                                const bool MapOnly );
+void Par_UpdateParticlePotential( const int lv, const double PrepTime, const bool OnlyVelCorr );
 void Par_GetTimeStep_VelAcc( double &dt_vel, double &dt_acc, const int lv );
 void Par_PassParticle2Sibling( const int lv, const bool TimingSendPar );
 bool Par_WithinActiveRegion( const real_par x, const real_par y, const real_par z );

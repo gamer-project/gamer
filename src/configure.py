@@ -530,9 +530,10 @@ def load_arguments( sys_setting : SystemSetting ):
     parser.add_argument( "--eos", type=str, metavar="TYPE", gamer_name="EOS", prefix="EOS_",
                          default=None, choices=["GAMMA", "ISOTHERMAL", "NUCLEAR", "TABULAR", "COSMIC_RAY", "TAUBMATHEWS", "USER"],
                          depend={"model":"HYDRO"},
-                         constraint={ "ISOTHERMAL":{"barotropic":True}, "COSMIC_RAY":{"cosmic_ray":True}, "TAUBMATHEWS":{"srhd":True} },
+                         constraint={ "ISOTHERMAL":{"barotropic":True}, "COSMIC_RAY":{"cosmic_ray":True}, "TAUBMATHEWS":{"srhd":True}, "NUCLEAR":{"hdf5":True} },
                          help="Equation of state. Must be set when <--model=HYDRO>. "\
-                              "Must enable <--barotropic> for ISOTHERMAL.\n"
+                              "Must enable <--barotropic> for ISOTHERMAL. "\
+                              "Must enable <--hdf5> for NUCLEAR.\n"
                        )
 
     parser.add_argument( "--barotropic", type=str2bool, metavar="BOOLEAN", gamer_name="BAROTROPIC_EOS",
@@ -541,6 +542,25 @@ def load_arguments( sys_setting : SystemSetting ):
                          constraint={ True:{"eos":["ISOTHERMAL", "TABULAR", "USER"]} },
                          help="Whether or not the equation of state set by <--eos> is barotropic. "\
                               "Mandatory for <--eos=ISOTHEMAL>. Optional for <--eos=TABULAR> and <--eos=USER>.\n"
+                       )
+
+    parser.add_argument( "--nuc_table", type=str, metavar="TYPE", gamer_name="NUC_TABLE_MODE", prefix="NUC_TABLE_MODE_",
+                         default="TEMP", choices=["TEMP", "ENGY"],
+                         depend={"model":"HYDRO", "eos":"NUCLEAR"},
+                         help="Nuclear EoS table default mode.\n"
+                       )
+
+    parser.add_argument( "--nuc_solver", type=str, metavar="TYPE", gamer_name="NUC_EOS_SOLVER", prefix="NUC_EOS_SOLVER_",
+                         default="ORIG", choices=["ORIG", "LUT", "DIRECT"],
+                         depend={"model":"HYDRO", "eos":"NUCLEAR"},
+                         constraint={ "LUT":{"nuc_table":"ENGY"} },
+                         help="Nuclear EoS solver. NUC_EOS_SOLVER_LUT only supports <--nuc_table=NUC_TABLE_MODE_ENGY>.\n"
+                       )
+
+    parser.add_argument( "--neutrino", type=str, metavar="TYPE", gamer_name="NEUTRINO_SCHEME",
+                         default=NONE_STR, choices=[NONE_STR, "LIGHTBULB", "LEAKAGE", "IDSA", "M1"],
+                         depend={"model":"HYDRO", "eos":"NUCLEAR"},
+                         help="Neutrino updating scheme. Only supports LIGHTBULB/LEAKAGE for now. Must enable <--eos=NUCLEAR>.\n"
                        )
 
     # A.2 ELBDM scheme
@@ -630,6 +650,13 @@ def load_arguments( sys_setting : SystemSetting ):
                          help="Comoving frame for cosmological simulations.\n"
                        )
 
+    parser.add_argument( "--grep", type=str2bool, metavar="BOOLEAN", gamer_name="GREP",
+                         default=False,
+                         depend={"gravity":True},
+                         constraint={ True:{"model":"HYDRO"} },
+                         help="General relativistic effective potential (GREP). Must set OPT__EXT_POT=3 in Input__Parameter.\n"
+                       )
+
     # A.4 particle
     parser.add_argument( "--particle", type=str2bool, metavar="BOOLEAN", gamer_name="PARTICLE",
                          default=False,
@@ -646,6 +673,14 @@ def load_arguments( sys_setting : SystemSetting ):
                          default=True,
                          depend={"particle":True},
                          help="Store particle acceleration (recommended).\n"
+                       )
+
+    parser.add_argument( "--store_par_pot", type=str2bool, metavar="BOOLEAN", gamer_name="STORE_PAR_POT",
+                         default=False,
+                         depend={"particle":True, "gravity":True},
+                         help="Store the gravitational potential interpolated onto each particle. "
+                              "Must additionally enable OPT__OUTPUT_PAR_POT in Input__Parameter at runtime "
+                              "if you want the potential to be written to disk.\n"
                        )
 
     parser.add_argument( "--star_formation", type=str2bool, metavar="BOOLEAN", gamer_name="STAR_FORMATION",

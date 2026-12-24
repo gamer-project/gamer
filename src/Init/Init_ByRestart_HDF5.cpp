@@ -262,6 +262,9 @@ void Init_ByRestart_HDF5( const char *FileName )
    LoadField( "dTime_AllLv",           KeyInfo.dTime_AllLv,          H5_SetID_KeyInfo, H5_TypeID_KeyInfo, NonFatal,  NullPtr,              -1, NonFatal );
 #  ifdef GRAVITY
    LoadField( "AveDens_Init",         &KeyInfo.AveDens_Init,         H5_SetID_KeyInfo, H5_TypeID_KeyInfo,    Fatal,  NullPtr,              -1, NonFatal );
+#  ifdef GREP
+   LoadField( "GREP_Center",           KeyInfo.GREP_Center,          H5_SetID_KeyInfo, H5_TypeID_KeyInfo, NonFatal,  NullPtr,              -1, NonFatal );
+#  endif
 #  endif
 #  if ( ELBDM_SCHEME == ELBDM_HYBRID )
    LoadField( "UseWaveScheme",         KeyInfo.UseWaveScheme,        H5_SetID_KeyInfo, H5_TypeID_KeyInfo,    Fatal,  NullPtr,              -1, NonFatal );
@@ -324,6 +327,11 @@ void Init_ByRestart_HDF5( const char *FileName )
       AveDensity_Init = KeyInfo.AveDens_Init;
 #     endif
    }
+
+// 1-5-3. reset GREP center
+#  ifdef GREP
+   for (int i=0; i<3; i++)  GREP_Center[i] = KeyInfo.GREP_Center[i];
+#  endif
 
 
 // 1-6. set parameters in levels that do not exist in the input file
@@ -1534,6 +1542,12 @@ void LoadOnePatch( const hid_t H5_FileID, const int lv, const int GID, const boo
 //    store particles to the particle repository (one particle at a time)
       NewParAttFlt[PAR_TIME] = Time[0];   // all particles are assumed to be synchronized with the base level
 
+//    the potential is a derived diagnostic quantity and never read from restart; recomputed by
+//    Par_UpdateParticlePotential() after restart (see Init_GAMER()/Flu_CorrAfterAllSync())
+#     ifdef STORE_PAR_POT
+      NewParAttFlt[PAR_POT] = (real_par)0.0;
+#     endif
+
       for (int p=0; p<NParThisPatch; p++)
       {
 //       skip the last PAR_NATT_FLT/INT_UNSTORED attributes since we do not store them on disk
@@ -1688,7 +1702,12 @@ void Check_Makefile( const char *FileName, const int FormatVersion )
    LoadField( "CosmicRay",              &RS.CosmicRay,              SID, TID, NonFatal, &RT.CosmicRay,              1,    Fatal );
    LoadField( "EoS",                    &RS.EoS,                    SID, TID, NonFatal, &RT.EoS,                    1, NonFatal );
    LoadField( "BarotropicEoS",          &RS.BarotropicEoS,          SID, TID, NonFatal, &RT.BarotropicEoS,          1, NonFatal );
+#  if ( EOS == EOS_NUCLEAR )
+   LoadField( "NucTableMode",           &RS.NucTableMode,           SID, TID, NonFatal, &RT.NucTableMode,           1, NonFatal );
+   LoadField( "NucSolver",              &RS.NucSolver,              SID, TID, NonFatal, &RT.NucSolver,              1, NonFatal );
+#  endif
    LoadField( "ExactCooling",           &RS.ExactCooling,           SID, TID, NonFatal, &RT.ExactCooling,           1, NonFatal );
+   LoadField( "NeutrinoScheme",         &RS.NeutrinoScheme,         SID, TID, NonFatal, &RT.NeutrinoScheme,         1, NonFatal );
 
 #  elif ( MODEL == ELBDM )
    LoadField( "ELBDMScheme",            &RS.ELBDMScheme,            SID, TID, NonFatal, &RT.ELBDMScheme,            1, NonFatal );
@@ -1705,6 +1724,7 @@ void Check_Makefile( const char *FileName, const int FormatVersion )
    LoadField( "MassiveParticles",       &RS.MassiveParticles,       SID, TID, NonFatal, &RT.MassiveParticles,       1, NonFatal );
    LoadField( "Tracer",                 &RS.Tracer,                 SID, TID, NonFatal, &RT.Tracer,                 1, NonFatal );
    LoadField( "StoreParAcc",            &RS.StoreParAcc,            SID, TID, NonFatal, &RT.StoreParAcc,            1, NonFatal );
+   LoadField( "StoreParPot",            &RS.StoreParPot,            SID, TID, NonFatal, &RT.StoreParPot,            1, NonFatal );
    LoadField( "StarFormation",          &RS.StarFormation,          SID, TID, NonFatal, &RT.StarFormation,          1, NonFatal );
    LoadField( "Feedback",               &RS.Feedback,               SID, TID, NonFatal, &RT.Feedback,               1, NonFatal );
    if ( FormatVersion >= 2300 )
@@ -1816,6 +1836,9 @@ void Check_SymConst( const char *FileName, const int FormatVersion )
    LoadField( "Gra_BlockSize",        &RS.Gra_BlockSize,        SID, TID, NonFatal, &RT.Gra_BlockSize,         1, NonFatal );
    LoadField( "ExtPotNAuxMax",        &RS.ExtPotNAuxMax,        SID, TID, NonFatal, &RT.ExtPotNAuxMax,         1, NonFatal );
    LoadField( "ExtAccNAuxMax",        &RS.ExtAccNAuxMax,        SID, TID, NonFatal, &RT.ExtAccNAuxMax,         1, NonFatal );
+#  ifdef GREP
+   LoadField( "ExtPotGREPNAuxMax",    &RS.ExtPotGREPNAuxMax,    SID, TID, NonFatal, &RT.ExtPotGREPNAuxMax,     1, NonFatal );
+#  endif
    LoadField( "ExtPotNGeneMax",       &RS.ExtPotNGeneMax,       SID, TID, NonFatal, &RT.ExtPotNGeneMax,        1, NonFatal );
 #  if   ( POT_SCHEME == SOR )
    LoadField( "Pot_BlockSize_z",      &RS.Pot_BlockSize_z,      SID, TID, NonFatal, &RT.Pot_BlockSize_z,       1, NonFatal );
@@ -1920,8 +1943,6 @@ void Check_SymConst( const char *FileName, const int FormatVersion )
    LoadField( "Src_Nxt",              &RS.Src_Nxt,              SID, TID, NonFatal, &RT.Src_Nxt,               1, NonFatal );
 #  if ( MODEL == HYDRO )
    LoadField( "Src_NAuxDlep",         &RS.Src_NAuxDlep,         SID, TID, NonFatal, &RT.Src_NAuxDlep,          1, NonFatal );
-   LoadField( "Src_DlepProfNVar",     &RS.Src_DlepProfNVar,     SID, TID, NonFatal, &RT.Src_DlepProfNVar,      1, NonFatal );
-   LoadField( "Src_DlepProfNBinMax",  &RS.Src_DlepProfNBinMax,  SID, TID, NonFatal, &RT.Src_DlepProfNBinMax,   1, NonFatal );
 #  endif
    LoadField( "Src_NAuxUser",         &RS.Src_NAuxUser,         SID, TID, NonFatal, &RT.Src_NAuxUser,          1, NonFatal );
 
@@ -2042,6 +2063,9 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
    LoadField( "Par_IntegTracer",         &RS.Par_IntegTracer,         SID, TID, NonFatal, &RT.Par_IntegTracer,          1, NonFatal );
    LoadField( "Par_ImproveAcc",          &RS.Par_ImproveAcc,          SID, TID, NonFatal, &RT.Par_ImproveAcc,           1, NonFatal );
    LoadField( "Par_PredictPos",          &RS.Par_PredictPos,          SID, TID, NonFatal, &RT.Par_PredictPos,           1, NonFatal );
+#  ifdef GRAVITY
+   LoadField( "Opt__Output_Par_Pot",     &RS.Opt__Output_Par_Pot,     SID, TID, NonFatal, &RT.Opt__Output_Par_Pot,      1, NonFatal );
+#  endif
    LoadField( "Par_RemoveCell",          &RS.Par_RemoveCell,          SID, TID, NonFatal, &RT.Par_RemoveCell,           1, NonFatal );
    LoadField( "Opt__FreezePar",          &RS.Opt__FreezePar,          SID, TID, NonFatal, &RT.Opt__FreezePar,           1, NonFatal );
    LoadField( "Par_GhostSize",           &RS.Par_GhostSize,           SID, TID, NonFatal, &RT.Par_GhostSize,            1, NonFatal );
@@ -2185,6 +2209,11 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
    LoadField( "MolecularWeight",         &RS.MolecularWeight,         SID, TID, NonFatal, &RT.MolecularWeight,          1, NonFatal );
    LoadField( "MuNorm",                  &RS.MuNorm,                  SID, TID, NonFatal, &RT.MuNorm,                   1, NonFatal );
    LoadField( "IsoTemp",                 &RS.IsoTemp,                 SID, TID, NonFatal, &RT.IsoTemp,                  1, NonFatal );
+#  if ( EOS == EOS_NUCLEAR )
+   LoadField( "Nuc_Table",               &RS.Nuc_Table,               SID, TID, NonFatal,  RT.Nuc_Table,                1, NonFatal );
+   LoadField( "Nuc_IntScheme_Main",      &RS.Nuc_IntScheme_Main,      SID, TID, NonFatal, &RT.Nuc_IntScheme_Main,       1, NonFatal );
+   LoadField( "Nuc_IntScheme_Aux",       &RS.Nuc_IntScheme_Aux,       SID, TID, NonFatal, &RT.Nuc_IntScheme_Aux,        1, NonFatal );
+#  endif
    LoadField( "MinMod_Coeff",            &RS.MinMod_Coeff,            SID, TID, NonFatal, &RT.MinMod_Coeff,             1, NonFatal );
    LoadField( "MinMod_MaxIter",          &RS.MinMod_MaxIter,          SID, TID, NonFatal, &RT.MinMod_MaxIter,           1, NonFatal );
    LoadField( "Opt__LR_Limiter",         &RS.Opt__LR_Limiter,         SID, TID, NonFatal, &RT.Opt__LR_Limiter,          1, NonFatal );
@@ -2270,26 +2299,59 @@ void Check_InputPara( const char *FileName, const int FormatVersion )
 #  endif
    LoadField( "Pot_GPU_NPGroup",         &RS.Pot_GPU_NPGroup,         SID, TID, NonFatal, &RT.Pot_GPU_NPGroup,          1, NonFatal );
    LoadField( "Opt__GraP5Gradient",      &RS.Opt__GraP5Gradient,      SID, TID, NonFatal, &RT.Opt__GraP5Gradient,       1, NonFatal );
+   LoadField( "Opt__GravityExtraMass",   &RS.Opt__GravityExtraMass,   SID, TID, NonFatal, &RT.Opt__GravityExtraMass,    1, NonFatal );
    LoadField( "Opt__SelfGravity",        &RS.Opt__SelfGravity,        SID, TID, NonFatal, &RT.Opt__SelfGravity,         1, NonFatal );
    LoadField( "Opt__ExtAcc",             &RS.Opt__ExtAcc,             SID, TID, NonFatal, &RT.Opt__ExtAcc,              1, NonFatal );
    LoadField( "Opt__ExtPot",             &RS.Opt__ExtPot,             SID, TID, NonFatal, &RT.Opt__ExtPot,              1, NonFatal );
+
    LoadField( "ExtPotTable_Name",        &RS.ExtPotTable_Name,        SID, TID, NonFatal,  RT.ExtPotTable_Name,         1, NonFatal );
    LoadField( "ExtPotTable_NPoint",       RS.ExtPotTable_NPoint,      SID, TID, NonFatal,  RT.ExtPotTable_NPoint,       3, NonFatal );
    LoadField( "ExtPotTable_dh",           RS.ExtPotTable_dh,          SID, TID, NonFatal,  RT.ExtPotTable_dh,           3, NonFatal );
    LoadField( "ExtPotTable_EdgeL",        RS.ExtPotTable_EdgeL,       SID, TID, NonFatal,  RT.ExtPotTable_EdgeL,        3, NonFatal );
    LoadField( "ExtPotTable_Float8",      &RS.ExtPotTable_Float8,      SID, TID, NonFatal, &RT.ExtPotTable_Float8,       1, NonFatal );
-   LoadField( "Opt__GravityExtraMass",   &RS.Opt__GravityExtraMass,   SID, TID, NonFatal, &RT.Opt__GravityExtraMass,    1, NonFatal );
+
+#  ifdef GREP
+   LoadField( "GREP_Center_Method",      &RS.GREP_Center_Method,      SID, TID, NonFatal, &RT.GREP_Center_Method,       1, NonFatal );
+   LoadField( "GREP_MaxIter",            &RS.GREP_MaxIter,            SID, TID, NonFatal, &RT.GREP_MaxIter,             1, NonFatal );
+   LoadField( "GREP_LogBin",             &RS.GREP_LogBin,             SID, TID, NonFatal, &RT.GREP_LogBin,              1, NonFatal );
+   LoadField( "GREP_LogBinRatio",        &RS.GREP_LogBinRatio,        SID, TID, NonFatal, &RT.GREP_LogBinRatio,         1, NonFatal );
+   LoadField( "GREP_MaxRadius",          &RS.GREP_MaxRadius,          SID, TID, NonFatal, &RT.GREP_MaxRadius,           1, NonFatal );
+   LoadField( "GREP_MinBinSize",         &RS.GREP_MinBinSize,         SID, TID, NonFatal, &RT.GREP_MinBinSize,          1, NonFatal );
+   LoadField( "GREP_Opt_FixUp",          &RS.GREP_Opt_FixUp,          SID, TID, NonFatal, &RT.GREP_Opt_FixUp,           1, NonFatal );
+   LoadField( "GREP_Opt_Pres",           &RS.GREP_Opt_Pres,           SID, TID, NonFatal, &RT.GREP_Opt_Pres,            1, NonFatal );
 #  endif
+#  endif // #ifdef GRAVITY
 
 // source terms
+#  if ( MODEL == HYDRO )
    LoadField( "Src_Deleptonization",     &RS.Src_Deleptonization,     SID, TID, NonFatal, &RT.Src_Deleptonization,      1, NonFatal );
-   LoadField( "Src_User",                &RS.Src_User,                SID, TID, NonFatal, &RT.Src_User,                 1, NonFatal );
-   LoadField( "Src_GPU_NPGroup",         &RS.Src_GPU_NPGroup,         SID, TID, NonFatal, &RT.Src_GPU_NPGroup,          1, NonFatal );
+   LoadField( "Src_Dlep_Enu",            &RS.Src_Dlep_Enu,            SID, TID, NonFatal, &RT.Src_Dlep_Enu,             1, NonFatal );
+   LoadField( "Src_Dlep_Rho1",           &RS.Src_Dlep_Rho1,           SID, TID, NonFatal, &RT.Src_Dlep_Rho1,            1, NonFatal );
+   LoadField( "Src_Dlep_Rho2",           &RS.Src_Dlep_Rho2,           SID, TID, NonFatal, &RT.Src_Dlep_Rho2,            1, NonFatal );
+   LoadField( "Src_Dlep_Ye1",            &RS.Src_Dlep_Ye1,            SID, TID, NonFatal, &RT.Src_Dlep_Ye1,             1, NonFatal );
+   LoadField( "Src_Dlep_Ye2",            &RS.Src_Dlep_Ye2,            SID, TID, NonFatal, &RT.Src_Dlep_Ye2,             1, NonFatal );
+   LoadField( "Src_Dlep_Yec",            &RS.Src_Dlep_Yec,            SID, TID, NonFatal, &RT.Src_Dlep_Yec,             1, NonFatal );
+   LoadField( "Src_Lightbulb",           &RS.Src_Lightbulb,           SID, TID, NonFatal, &RT.Src_Lightbulb,            1, NonFatal );
+   LoadField( "Src_Lightbulb_Lnue",      &RS.Src_Lightbulb_Lnue,      SID, TID, NonFatal, &RT.Src_Lightbulb_Lnue,       1, NonFatal );
+   LoadField( "Src_Lightbulb_Tnue",      &RS.Src_Lightbulb_Tnue,      SID, TID, NonFatal, &RT.Src_Lightbulb_Tnue,       1, NonFatal );
+   LoadField( "Src_Leakage",             &RS.Src_Leakage,             SID, TID, NonFatal, &RT.Src_Leakage,              1, NonFatal );
+   LoadField( "Src_Leakage_NRadius",     &RS.Src_Leakage_NRadius,     SID, TID, NonFatal, &RT.Src_Leakage_NRadius,      1, NonFatal );
+   LoadField( "Src_Leakage_NTheta",      &RS.Src_Leakage_NTheta,      SID, TID, NonFatal, &RT.Src_Leakage_NTheta,       1, NonFatal );
+   LoadField( "Src_Leakage_NPhi",        &RS.Src_Leakage_NPhi,        SID, TID, NonFatal, &RT.Src_Leakage_NPhi,         1, NonFatal );
+   LoadField( "Src_Leakage_BinSize_Rad", &RS.Src_Leakage_BinSize_Rad, SID, TID, NonFatal, &RT.Src_Leakage_BinSize_Rad,  1, NonFatal );
+   LoadField( "Src_Leakage_RadMax",      &RS.Src_Leakage_RadMax,      SID, TID, NonFatal, &RT.Src_Leakage_RadMax,       1, NonFatal );
+   LoadField( "Src_Leakage_RadMin_Log",  &RS.Src_Leakage_RadMin_Log,  SID, TID, NonFatal, &RT.Src_Leakage_RadMin_Log,   1, NonFatal );
+   LoadField( "Src_Leakage_NuHeat",      &RS.Src_Leakage_NuHeat,      SID, TID, NonFatal, &RT.Src_Leakage_NuHeat,       1, NonFatal );
+   LoadField( "Src_Leakage_NuHeat_Fac",  &RS.Src_Leakage_NuHeat_Fac,  SID, TID, NonFatal, &RT.Src_Leakage_NuHeat_Fac,   1, NonFatal );
+   LoadField( "Src_Leakage_Opt_Temp",    &RS.Src_Leakage_Opt_Temp,    SID, TID, NonFatal, &RT.Src_Leakage_Opt_Temp,     1, NonFatal );
+#  endif
    LoadField( "Src_ExactCooling",        &RS.Src_ExactCooling,        SID, TID, NonFatal, &RT.Src_ExactCooling,         1, NonFatal );
 #  ifdef EXACT_COOLING
    LoadField( "Src_EC_TEF_N",            &RS.Src_EC_TEF_N,            SID, TID, NonFatal, &RT.Src_EC_TEF_N,             1, NonFatal );
    LoadField( "Src_EC_dtCoef",           &RS.Src_EC_dtCoef,           SID, TID, NonFatal, &RT.Src_EC_dtCoef,            1, NonFatal );
 #  endif
+   LoadField( "Src_User",                &RS.Src_User,                SID, TID, NonFatal, &RT.Src_User,                 1, NonFatal );
+   LoadField( "Src_GPU_NPGroup",         &RS.Src_GPU_NPGroup,         SID, TID, NonFatal, &RT.Src_GPU_NPGroup,          1, NonFatal );
 
 // Grackle
 #  ifdef SUPPORT_GRACKLE

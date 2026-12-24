@@ -205,6 +205,19 @@ ExtPot_t CPUExtPot_Ptr = NULL;
 ExtAcc_t GPUExtAcc_Ptr = NULL;
 ExtPot_t GPUExtPot_Ptr = NULL;
 #endif
+
+// GREP
+#ifdef GREP
+GREP_Center_t        GREP_CENTER_METHOD;
+int                  GREP_MAXITER;
+bool                 GREP_LOGBIN;
+double               GREP_LOGBINRATIO;
+double               GREP_MAXRADIUS;
+double               GREP_MINBINSIZE;
+bool                 GREP_OPT_FIXUP;
+GREP_PresScheme_t    GREP_OPT_PRES;
+double               GREP_Center[3];
+#endif
 #endif // #ifdef GRAVITY
 
 // (2-3) cosmological simulations
@@ -233,6 +246,9 @@ bool                 FFTW3_Double_OMP_Enabled, FFTW3_Single_OMP_Enabled;
 #ifdef PARTICLE
 double               DT__PARVEL, DT__PARVEL_MAX, DT__PARACC;
 bool                 OPT__CK_PARTICLE, OPT__FLAG_NPAR_CELL, OPT__FLAG_PAR_MASS_CELL, OPT__FREEZE_PAR, OPT__OUTPUT_PAR_MESH, OPT__PAR_INIT_CHECK;
+#ifdef GRAVITY
+bool                 OPT__OUTPUT_PAR_POT;
+#endif
 bool                 OPT__FLAG_PAR_TARGET_SIB;
 int                  OPT__OUTPUT_PAR_MODE, OPT__PARTICLE_COUNT, OPT__FLAG_NPAR_PATCH, PAR_IC_FLOAT8, PAR_IC_INT8, FlagTable_NParPatch[NLEVEL-1], FlagTable_NParCell[NLEVEL-1];
 double               FlagTable_ParMassCell[NLEVEL-1];
@@ -343,20 +359,31 @@ EoS_GE2GP_t   EoS_GasEint2GasPres_GPUPtr = NULL;
 
 // c. data structure for the CPU/GPU solvers
 EoS_t EoS;
+
+// d. others
+#if ( EOS == EOS_NUCLEAR )
+char NUC_TABLE[MAX_STRING];
+Nuc_IntScheme_t NUC_INT_SCHEME_AUX;
+Nuc_IntScheme_t NUC_INT_SCHEME_MAIN;
+#endif
 #endif // HYDRO
 
 // (2-10) source terms
 SrcTerms_t SrcTerms;
 #if ( MODEL == HYDRO )
-double     Src_Dlep_AuxArray_Flt[SRC_NAUX_DLEP];
-int        Src_Dlep_AuxArray_Int[SRC_NAUX_DLEP];
+double     Src_Dlep_AuxArray_Flt     [SRC_NAUX_DLEP     ];
+int        Src_Dlep_AuxArray_Int     [SRC_NAUX_DLEP     ];
+double     Src_Lightbulb_AuxArray_Flt[SRC_NAUX_LIGHTBULB];
+int        Src_Lightbulb_AuxArray_Int[SRC_NAUX_LIGHTBULB];
+double     Src_Leakage_AuxArray_Flt  [SRC_NAUX_LEAKAGE  ];
+int        Src_Leakage_AuxArray_Int  [SRC_NAUX_LEAKAGE  ];
 #endif
 #ifdef EXACT_COOLING
-double     Src_EC_AuxArray_Flt[SRC_NAUX_EC];
-int        Src_EC_AuxArray_Int[SRC_NAUX_EC];
+double     Src_EC_AuxArray_Flt       [SRC_NAUX_EC       ];
+int        Src_EC_AuxArray_Int       [SRC_NAUX_EC       ];
 #endif
-double     Src_User_AuxArray_Flt[SRC_NAUX_USER];
-int        Src_User_AuxArray_Int[SRC_NAUX_USER];
+double     Src_User_AuxArray_Flt     [SRC_NAUX_USER     ];
+int        Src_User_AuxArray_Int     [SRC_NAUX_USER     ];
 
 // (2-11) user-defined derived fields
 bool OPT__OUTPUT_USER_FIELD;
@@ -492,8 +519,12 @@ real   (*h_Mag_Array_S_In [2])[NCOMP_MAG][ SRC_NXT_P1*SQR(SRC_NXT) ] = { NULL, N
 #endif
 double (*h_Corner_Array_S[2])[3]                                     = { NULL, NULL };
 #if ( MODEL == HYDRO )
-real   (*h_SrcDlepProf_Data)[SRC_DLEP_PROF_NBINMAX]                  = NULL;
-real    *h_SrcDlepProf_Radius                                        = NULL;
+real  *h_SrcLeakage_Radius                                           = NULL;
+real  *h_SrcLeakage_tau                                              = NULL;
+real  *h_SrcLeakage_chi                                              = NULL;
+real  *h_SrcLeakage_HeatFlux                                         = NULL;
+real  *h_SrcLeakage_HeatERms                                         = NULL;
+real  *h_SrcLeakage_HeatEAve                                         = NULL;
 #endif
 #ifdef EXACT_COOLING
 double  *h_SrcEC_TEF_lambda                                          = NULL;
@@ -588,8 +619,12 @@ real   (*d_Mag_Array_S_In)[NCOMP_MAG  ][ SRC_NXT_P1*SQR(SRC_NXT) ]   = NULL;
 #endif
 double (*d_Corner_Array_S)[3]                                        = NULL;
 #if ( MODEL == HYDRO )
-real   (*d_SrcDlepProf_Data)[SRC_DLEP_PROF_NBINMAX]                  = NULL;
-real    *d_SrcDlepProf_Radius                                        = NULL;
+real    *d_SrcLeakage_Radius                                         = NULL;
+real    *d_SrcLeakage_tau                                            = NULL;
+real    *d_SrcLeakage_chi                                            = NULL;
+real    *d_SrcLeakage_HeatFlux                                       = NULL;
+real    *d_SrcLeakage_HeatERms                                       = NULL;
+real    *d_SrcLeakage_HeatEAve                                       = NULL;
 #endif
 #ifdef EXACT_COOLING
 double  *d_SrcEC_TEF_lambda                                          = NULL;

@@ -20,10 +20,10 @@ Merger_File_Prof2          profile2_gamer.h5        # profile table of cluster 2
 Merger_File_Par2           1to3_b0.0_gamerp_2.h5    # particle file of cluster 2
 Merger_Coll_PosX2          9000.0                   # X-center   of cluster 2 in kpc
 Merger_Coll_PosY2          7500.0                   # Y-center   of cluster 2 in kpc
-Merger_Coll_PosZ2          7500.0                   # Z-center   of cluster 2 in kpc, if not specified will be set to Z	domain center
+Merger_Coll_PosZ2          7500.0                   # Z-center   of cluster 2 in kpc, if not specified will be set to Z domain center
 Merger_Coll_VelX2          -1125.0                  # X-velocity of cluster 2 in km/s
 Merger_Coll_VelY2          0.0                      # Y-velocity of cluster 2 in km/s
-Merger_Coll_VelZ2          0.0                      # Z-velocity of cluster 2 in km/s, if not specified	will be	set to zero
+Merger_Coll_VelZ2          0.0                      # Z-velocity of cluster 2 in km/s, if not specified will be set to zero
 Merger_Coll_IsGas2         1                        # If cluster 2 should have gas and not have DM only
 Bondi_MassBH2              1.5e10                   # black hole mass (in Msun)
 Jet_HalfHeight2            2.0                      # jet 2: half height of the cylinder-shape jet source (in kpc)
@@ -66,5 +66,5 @@ AdjustBHPos                1                        # (true/false) --> Adjust th
 AdjustBHVel                0                        # (true/false) --> Adjust the BH velocity
 AdjustPeriod               10.0                     # the time interval of adjustment (in Myr)
 fixBH                      0                        # fix the BH at the simulation box center and set its velocity to be zero (1 cluster only)
-Merger_Coll_BkgDensity	   5.0e-30		            # Density floor for background in g/cm**3, roughly baryon overdensity of ~10 in the IGM
-Merger_Coll_BkgTemperature 1.0e6		            # Temperature floor for background in K, roughly corresponding to hot IGM
+Merger_Coll_BkgDensity     5.0e-30                          # Density floor for background in g/cm**3, roughly baryon overdensity of ~10 in the IGM
+Merger_Coll_BkgTemperature 1.0e6                            # Temperature floor for background in K, roughly corresponding to hot IGM

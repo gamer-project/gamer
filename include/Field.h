@@ -23,6 +23,16 @@ SET_GLOBAL( FieldIdx_t Idx_MomX,          Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_MomY,          Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_MomZ,          Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_Engy,          Idx_Undefined );
+#if ( EOS == EOS_NUCLEAR )
+SET_GLOBAL( FieldIdx_t Idx_Ye,            Idx_Undefined );
+#if ( NEUTRINO_SCHEME == LEAKAGE )
+SET_GLOBAL( FieldIdx_t Idx_dYedt_Nu,      Idx_Undefined );
+#endif
+SET_GLOBAL( FieldIdx_t Idx_dEdt_Nu,       Idx_Undefined );
+#if ( NUC_TABLE_MODE == NUC_TABLE_MODE_TEMP )
+SET_GLOBAL( FieldIdx_t Idx_Temp_IG,       Idx_Undefined );
+#endif
+#endif // #if ( EOS == EOS_NUCLEAR )
 #ifdef COSMIC_RAY
 SET_GLOBAL( FieldIdx_t Idx_CRay,          Idx_Undefined );
 #endif
@@ -94,6 +104,9 @@ SET_GLOBAL( FieldIdx_t Idx_ParFlag,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccX,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccY,       Idx_Undefined );
 SET_GLOBAL( FieldIdx_t Idx_ParAccZ,       Idx_Undefined );
+#endif
+#ifdef STORE_PAR_POT
+SET_GLOBAL( FieldIdx_t Idx_ParPot,        Idx_Undefined );
 #endif
 #ifdef STAR_FORMATION
 SET_GLOBAL( FieldIdx_t Idx_ParCreTime,    Idx_Undefined );
