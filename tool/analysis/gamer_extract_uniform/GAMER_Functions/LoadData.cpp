@@ -472,7 +472,7 @@ void LoadData()
 //                verify that the loaded patch is within the candidate box
                   GotYou = WithinCandidateBox( LoadCorner, PATCH_SIZE*amr.scale[lv], CanBuf );
 
-                  amr.pnew( lv, LoadCorner[0], LoadCorner[1], LoadCorner[2], -1, GotYou );
+                  amr.pnew( lv, LoadCorner[0], LoadCorner[1], LoadCorner[2], -1, GotYou, OutputPot, OutputParDens );
 
 //                e2. load the physical data if it is a leaf patch
                   if ( LoadSon == -1 )
@@ -1313,7 +1313,7 @@ void LoadOnePatch( FILE *File, const int lv, const int LoadPID, const bool LoadP
    GotYou = WithinCandidateBox( Cr, PATCH_SIZE*amr.scale[lv], CanBuf );
 
 // allocate patch
-   amr.pnew( lv, Cr[0], Cr[1], Cr[2], -1, GotYou );
+   amr.pnew( lv, Cr[0], Cr[1], Cr[2], -1, GotYou, OutputPot, OutputParDens );
 
 // load data
    if ( GotYou  &&  LoadSonPID0 == -1 )

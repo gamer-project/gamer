@@ -151,14 +151,14 @@ void Buf_AllocateBufferPatch( const int lv )
             AllocateData2[LocalID] = ( AllocateData[LocalID] && WithinCandidateBox(Cr,PS,CanBuf) );
          }
 
-         amr.pnew( lv, Corner[0],      Corner[1],      Corner[2],      BuffPID, AllocateData2[0] );
-         amr.pnew( lv, Corner[0]+Disp, Corner[1],      Corner[2],      BuffPID, AllocateData2[1] );
-         amr.pnew( lv, Corner[0],      Corner[1]+Disp, Corner[2],      BuffPID, AllocateData2[2] );
-         amr.pnew( lv, Corner[0],      Corner[1],      Corner[2]+Disp, BuffPID, AllocateData2[3] );
-         amr.pnew( lv, Corner[0]+Disp, Corner[1]+Disp, Corner[2],      BuffPID, AllocateData2[4] );
-         amr.pnew( lv, Corner[0],      Corner[1]+Disp, Corner[2]+Disp, BuffPID, AllocateData2[5] );
-         amr.pnew( lv, Corner[0]+Disp, Corner[1],      Corner[2]+Disp, BuffPID, AllocateData2[6] );
-         amr.pnew( lv, Corner[0]+Disp, Corner[1]+Disp, Corner[2]+Disp, BuffPID, AllocateData2[7] );
+         amr.pnew( lv, Corner[0],      Corner[1],      Corner[2],      BuffPID, AllocateData2[0], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0]+Disp, Corner[1],      Corner[2],      BuffPID, AllocateData2[1], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0],      Corner[1]+Disp, Corner[2],      BuffPID, AllocateData2[2], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0],      Corner[1],      Corner[2]+Disp, BuffPID, AllocateData2[3], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0]+Disp, Corner[1]+Disp, Corner[2],      BuffPID, AllocateData2[4], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0],      Corner[1]+Disp, Corner[2]+Disp, BuffPID, AllocateData2[5], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0]+Disp, Corner[1],      Corner[2]+Disp, BuffPID, AllocateData2[6], OutputPot, OutputParDens );
+         amr.pnew( lv, Corner[0]+Disp, Corner[1]+Disp, Corner[2]+Disp, BuffPID, AllocateData2[7], OutputPot, OutputParDens );
 
          NBuffer[s] += 8;
 

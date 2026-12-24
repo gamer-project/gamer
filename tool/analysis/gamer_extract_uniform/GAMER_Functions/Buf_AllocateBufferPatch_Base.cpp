@@ -65,14 +65,14 @@ void Buf_AllocateBufferPatch_Base()
             AllocateData2[LocalID] = ( AllocateData[LocalID] && WithinCandidateBox(Corner,PS0,CanBuf) );
          }
 
-         amr.pnew( 0, Cr[0],       Cr[1],       Cr[2],       -1, AllocateData2[0] );
-         amr.pnew( 0, Cr[0]+Width, Cr[1],       Cr[2],       -1, AllocateData2[1] );
-         amr.pnew( 0, Cr[0],       Cr[1]+Width, Cr[2],       -1, AllocateData2[2] );
-         amr.pnew( 0, Cr[0],       Cr[1],       Cr[2]+Width, -1, AllocateData2[3] );
-         amr.pnew( 0, Cr[0]+Width, Cr[1]+Width, Cr[2],       -1, AllocateData2[4] );
-         amr.pnew( 0, Cr[0],       Cr[1]+Width, Cr[2]+Width, -1, AllocateData2[5] );
-         amr.pnew( 0, Cr[0]+Width, Cr[1],       Cr[2]+Width, -1, AllocateData2[6] );
-         amr.pnew( 0, Cr[0]+Width, Cr[1]+Width, Cr[2]+Width, -1, AllocateData2[7] );
+         amr.pnew( 0, Cr[0],       Cr[1],       Cr[2],       -1, AllocateData2[0], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0]+Width, Cr[1],       Cr[2],       -1, AllocateData2[1], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0],       Cr[1]+Width, Cr[2],       -1, AllocateData2[2], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0],       Cr[1],       Cr[2]+Width, -1, AllocateData2[3], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0]+Width, Cr[1]+Width, Cr[2],       -1, AllocateData2[4], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0],       Cr[1]+Width, Cr[2]+Width, -1, AllocateData2[5], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0]+Width, Cr[1],       Cr[2]+Width, -1, AllocateData2[6], OutputPot, OutputParDens );
+         amr.pnew( 0, Cr[0]+Width, Cr[1]+Width, Cr[2]+Width, -1, AllocateData2[7], OutputPot, OutputParDens );
 
          NPatchComma[0][s+2] += 8;
 
