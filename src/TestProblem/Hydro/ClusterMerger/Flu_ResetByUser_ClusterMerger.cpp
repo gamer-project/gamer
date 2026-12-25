@@ -193,7 +193,14 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
          fluid[MOMX] *= DepRatio;
          fluid[MOMY] *= DepRatio;
          fluid[MOMZ] *= DepRatio;
+#        ifdef MHD
+         fluid[ENGY] = (fluid[ENGY] - Emag)*DepRatio + Emag;
+#        else
          fluid[ENGY] *= DepRatio;
+#        endif
+
+         if ( Idx_Metal != Idx_Undefined )
+            fluid[Idx_Metal] *= DepRatio;
       } // if ( r2[c] <= SQR(R_dep) )
    } // for (int c=0; c<Merger_Coll_NumBHs; c++)
 
@@ -358,18 +365,6 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
          Merger_Coll_NumBHs -= 1;
          if ( CM_BH_Mass[0] >= CM_BH_Mass[1] )   merge_index = 1;
          else                                    merge_index = 2;
-         CM_BH_Mass[0] += CM_BH_Mass[1];
-         CM_BH_Mass[1] = 0.0;
-
-//       relabel the BH and DM particles being merged
-//       NOTE: this assumes that BHs are only supported in a binary merger
-         CM_ClusterIdx_Cur[1] = 0; // The BH from cluster 1 now belongs to cluster 0
-         for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
-         {
-            if ( amr->Par->AttributeInt[Idx_ParHalo][p] == (long_par)1  &&
-                 amr->Par->Mass[p] >= (real_par)0.0  &&
-                 amr->Par->Type[p] == PTYPE_BLACK_HOLE )    amr->Par->Type[p] = PTYPE_DARK_MATTER;
-         } // for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
 
          if ( MPI_Rank == 0 )
          Aux_Message( stdout, "BHs Merge! TimeNew = %14.8e; merge_index = %d, "
@@ -380,6 +375,44 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
                       CM_BH_Pos[0][0], CM_BH_Pos[0][1], CM_BH_Pos[0][2], CM_BH_Pos[1][0], CM_BH_Pos[1][1], CM_BH_Pos[1][2],
                       CM_BH_Vel[0][0], CM_BH_Vel[0][1], CM_BH_Vel[0][2], CM_BH_Vel[1][0], CM_BH_Vel[1][1], CM_BH_Vel[1][2],
                       AbsRelPos, AbsRelVel, escape_vel );
+
+//       update BH properties
+//       move BH0 to center of mass
+         if ( !fixBH )
+         for (int i=0; i<3; i++)
+         {
+            CM_BH_Pos[0][i] = ( CM_BH_Mass[0]*CM_BH_Pos[0][i] + CM_BH_Mass[1]*CM_BH_Pos[1][i] ) / ( CM_BH_Mass[0] + CM_BH_Mass[1] );
+            CM_BH_Vel[0][i] = ( CM_BH_Mass[0]*CM_BH_Vel[0][i] + CM_BH_Mass[1]*CM_BH_Vel[1][i] ) / ( CM_BH_Mass[0] + CM_BH_Mass[1] );
+            CM_ClusterCen[0][i] = CM_BH_Pos[0][i];
+         }
+         CM_BH_Mass[0] += CM_BH_Mass[1];
+         CM_BH_Mass[1]  = 0.0;
+
+//       update mass and position of BH particles
+//       NOTE: this assumes that BHs are only supported in a binary merger
+         CM_ClusterIdx_Cur[1] = 0; // The BH from cluster 1 now belongs to cluster 0
+         for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
+         {
+            if ( amr->Par->AttributeInt[Idx_ParHalo][p] == (long_par)0  &&
+                 amr->Par->Mass[p] >= (real_par)0.0  &&
+                 amr->Par->Type[p] == PTYPE_BLACK_HOLE )
+            {
+               amr->Par->Mass[p] = (real_par)CM_BH_Mass[0];
+               amr->Par->PosX[p] = (real_par)CM_BH_Pos [0][0];
+               amr->Par->PosY[p] = (real_par)CM_BH_Pos [0][1];
+               amr->Par->PosZ[p] = (real_par)CM_BH_Pos [0][2];
+               amr->Par->VelX[p] = (real_par)CM_BH_Vel [0][0];
+               amr->Par->VelY[p] = (real_par)CM_BH_Vel [0][1];
+               amr->Par->VelZ[p] = (real_par)CM_BH_Vel [0][2];
+            }
+
+//          make BH1 inactive
+            if ( amr->Par->AttributeInt[Idx_ParHalo][p] == (long_par)1  &&
+                 amr->Par->Mass[p] >= (real_par)0.0  &&
+                 amr->Par->Type[p] == PTYPE_BLACK_HOLE )    amr->Par->Mass[p] = (real_par)-1.0;
+
+         } // for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
+
       } // if ( AbsRelPos < R_acc  &&  AbsRelVel < 3*escape_vel )
    } // if ( Merger_Coll_NumBHs == 2 )
 
@@ -592,8 +625,17 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
       } // for (int c=0; c<Merger_Coll_NumBHs; c++)
 
 //    update BH mass
-      for (int c=0; c<Merger_Coll_NumBHs; c++)   if ( CurrentMaxLv )   CM_BH_Mass[c] += CM_BH_Mdot_tot[c] * dt;
+      for (int c=0; c<Merger_Coll_NumBHs; c++)
+         if ( CurrentMaxLv  &&  CM_BH_Mdot_tot[c] > 0.0 )
+         {
+            CM_BH_Mass[c] += CM_BH_Mdot_tot[c] * dt;
 
+            for (long p=0; p<amr->Par->NPar_AcPlusInac; p++)
+               if ( amr->Par->AttributeInt[Idx_ParHalo][p] == (long_par)c  &&
+                    amr->Par->Mass[p] >= (real_par)0.0  &&
+                    amr->Par->Type[p] == PTYPE_BLACK_HOLE )    amr->Par->Mass[p] = (real_par)CM_BH_Mass[c];
+
+         }
 
 //    (5) calculate the injection rate
       for (int c=0; c<Merger_Coll_NumBHs; c++)
@@ -678,7 +720,8 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
 
 //             floor and normalize passive scalars
 #              if ( NCOMP_PASSIVE > 0 )
-               for (int v=NCOMP_FLUID; v<NCOMP_TOTAL; v++)   fluid[v] = FMAX( fluid[v], TINY_NUMBER );
+               for (int v=NCOMP_FLUID; v<NCOMP_TOTAL; v++)
+                  if ( PassiveFloorMask & BIDX(v) ) fluid[v] = FMAX( fluid[v], TINY_NUMBER );
 
                if ( OPT__NORMALIZE_PASSIVE )
                   Hydro_NormalizePassive( fluid[DENS], fluid+NCOMP_FLUID, PassiveNorm_NVar, PassiveNorm_VarIdx );

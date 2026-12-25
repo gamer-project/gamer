@@ -393,6 +393,8 @@ extern double     Src_Lightbulb_AuxArray_Flt[SRC_NAUX_LIGHTBULB];
 extern int        Src_Lightbulb_AuxArray_Int[SRC_NAUX_LIGHTBULB];
 extern double     Src_Leakage_AuxArray_Flt  [SRC_NAUX_LEAKAGE  ];
 extern int        Src_Leakage_AuxArray_Int  [SRC_NAUX_LEAKAGE  ];
+#endif
+#ifdef EXACT_COOLING
 extern double     Src_EC_AuxArray_Flt       [SRC_NAUX_EC       ];
 extern int        Src_EC_AuxArray_Int       [SRC_NAUX_EC       ];
 #endif

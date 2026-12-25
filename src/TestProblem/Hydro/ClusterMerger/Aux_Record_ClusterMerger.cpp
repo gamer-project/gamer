@@ -156,23 +156,7 @@ void Aux_Record_ClusterMerger()
       MPI_Reduce( &CM_Bondi_SinkE[c],       &E_Sum[c],         1, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD );
       MPI_Reduce( &CM_Bondi_SinkEk[c],      &Ek_Sum[c],        1, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD );
       MPI_Reduce( &CM_Bondi_SinkEt[c],      &Et_Sum[c],        1, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD );
-
-      Mass_Sum   [c] *= UNIT_M / Const_Msun;
-      MomX_Sum   [c] *= UNIT_M * UNIT_V;
-      MomY_Sum   [c] *= UNIT_M * UNIT_V;
-      MomZ_Sum   [c] *= UNIT_M * UNIT_V;
-      MomXAbs_Sum[c] *= UNIT_M * UNIT_V;
-      MomYAbs_Sum[c] *= UNIT_M * UNIT_V;
-      MomZAbs_Sum[c] *= UNIT_M * UNIT_V;
-      E_Sum      [c] *= UNIT_E;
-      Ek_Sum     [c] *= UNIT_E;
-      Et_Sum     [c] *= UNIT_E;
-      E_inj_exp  [c] *= UNIT_E;
-      M_inj_exp  [c] *= UNIT_M / Const_Msun;
    } // for (int c=0; c<Merger_Coll_NumBHs; c++)
-
-   for (int c=0; c<Merger_Coll_NumBHs; c++)   E_power_inj[c] = E_Sum[c]/(dTime_Base*UNIT_T);
-
 
 // output the properties of the cluster centers
    if ( MPI_Rank == 0 )
@@ -181,6 +165,20 @@ void Aux_Record_ClusterMerger()
       fprintf( File_User, "%24.16e %24ld", Time[0], Step );
       for (int c=0; c<Merger_Coll_NumBHs; c++)
       {
+         Mass_Sum   [c] *= UNIT_M / Const_Msun;
+         MomX_Sum   [c] *= UNIT_M * UNIT_V;
+         MomY_Sum   [c] *= UNIT_M * UNIT_V;
+         MomZ_Sum   [c] *= UNIT_M * UNIT_V;
+         MomXAbs_Sum[c] *= UNIT_M * UNIT_V;
+         MomYAbs_Sum[c] *= UNIT_M * UNIT_V;
+         MomZAbs_Sum[c] *= UNIT_M * UNIT_V;
+         E_Sum      [c] *= UNIT_E;
+         Ek_Sum     [c] *= UNIT_E;
+         Et_Sum     [c] *= UNIT_E;
+         E_inj_exp  [c] *= UNIT_E;
+         M_inj_exp  [c] *= UNIT_M / Const_Msun;
+         E_power_inj[c]  = E_Sum[c]/(dTime_Base*UNIT_T);
+
          for (int d=0; d<3; d++)   fprintf( File_User, " %24.16e", CM_ClusterCen[c][d] );
          for (int d=0; d<3; d++)   fprintf( File_User, " %24.16e", CM_BH_Vel[c][d]*UNIT_V/(Const_km/Const_s) );
          for (int d=0; d<3; d++)   fprintf( File_User, " %24.16e", CM_RAcc_GasVel[c][d]*UNIT_V/(Const_km/Const_s) );
