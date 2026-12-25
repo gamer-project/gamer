@@ -43,7 +43,7 @@ Whether to enable overlapping MPI communication
 with CPU/GPU computation.
     * **Restriction:**
 Only applicable when enabling the compilation options
-[[--overlap_mpi | [Installation]-Option-List#--overlap_mpi]], 
+[[--overlap_mpi | [Installation]-Option-List#--overlap_mpi]],
 [[--mpi | [Installation]-Option-List#--mpi]], and
 [[--openmp | [Installation]-Option-List#--openmp]].
  **NOT SUPPORTED YET!!**
@@ -105,7 +105,7 @@ Enables the exchange of all cells from all father patches during load balancing.
     * **Restriction:**
 Only applicable when enabling the compilation option
 [[--mpi | [Installation]-Option-List#--mpi]].
-This option is mandatory for [[--elbdm_scheme=HYBRID | [Installation]-Option-List#--elbdm_scheme]] 
+This option is mandatory for [[--elbdm_scheme=HYBRID | [Installation]-Option-List#--elbdm_scheme]]
 to ensure proper phase field matching.
 
 

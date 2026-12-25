@@ -159,9 +159,13 @@
 //           (2) incompatible with CTU as it requires applying the characteristic tracing step to internal energy,
 //               which has not been implemented
 // --> unnecessary for EOS_GAMMA/EOS_ISOTHERMAL as they are fast
-// --> disable it by default
+// --> disable it by default (except for the nuclear EoS for which this option helps reduce unphysical oscillations)
 #if ( EOS != EOS_GAMMA  &&  EOS != EOS_ISOTHERMAL  &&  FLU_SCHEME != CTU )
+# if ( EOS == EOS_NUCLEAR )
+#  define LR_EINT
+# else
 //#  define LR_EINT
+# endif
 #endif
 
 
@@ -261,7 +265,23 @@
 // check unphysical results in the MHM half-step prediction
 #if ( FLU_SCHEME == MHM )
 #  define MHM_CHECK_PREDICT
-#endif
+#ifdef MHM_CHECK_PREDICT
+#ifndef SRHD
+// maximum number of reprediction iterations to correct the unphysical results
+// (must >= 1; default = 2)
+#  define MHM_REPREDICT_ITER_NUM                2
+// safety factor for the maximum depletion fraction to estimate the number of sub-steps
+// (must > 0.0; typical value is below 1.0; a lower value will lead to more sub-steps)
+#  define MHM_REPREDICT_STEPS_SAFE_FAC  (real)0.4
+// safety factor for the maximum depletion fraction to estimate the reduced slope
+// (must > 0.0 and < 1.0; a lower value will lead to a flatter reconstructed distribution)
+#  define MHM_REPREDICT_SLOPE_SAFE_FAC  (real)0.9
+// maximum number of sub-steps to repredict the half-step solution
+// (must >= 1; a higher value is more costly)
+#  define MHM_REPREDICT_SUBSTEPS_MAX            4
+#endif // #ifndef SRHD
+#endif // #ifdef MHM_CHECK_PREDICT
+#endif // #if ( FLU_SCHEME == MHM )
 
 
 // apply dual-energy check to the half-step prediction
@@ -344,14 +364,22 @@
 #     ifdef FLOAT8
 #     define FLU_BLOCK_SIZE_X       256
 #     else
+#     if ( EOS == EOS_NUCLEAR )
+#     define FLU_BLOCK_SIZE_X       256      // not optimized yet
+#     else
 #     define FLU_BLOCK_SIZE_X       512      // not optimized yet
-#     endif
+#     endif // EOS
+#     endif // FLOAT8
 #  elif ( GPU_ARCH == AMPERE )
 #     ifdef FLOAT8
 #     define FLU_BLOCK_SIZE_X       256
 #     else
+#     if ( EOS == EOS_NUCLEAR )
+#     define FLU_BLOCK_SIZE_X       256      // not optimized yet
+#     else
 #     define FLU_BLOCK_SIZE_X       512      // not optimized yet
-#     endif
+#     endif // EOS
+#     endif // FLOAT8
 #  elif ( GPU_ARCH == ADA_LOVELACE )
 #     ifdef FLOAT8
 #     define FLU_BLOCK_SIZE_X       256
@@ -607,7 +635,11 @@ using complex_type = typename FFT::value_type;
 
 // 3. dt solver for fluid
 //=========================================================================================
+#  if ( EOS == EOS_NUCLEAR )
+#     define DT_FLU_BLOCK_SIZE      256
+#  else
 #     define DT_FLU_BLOCK_SIZE      512
+#  endif
 
 // use shuffle reduction in the KEPLER and later GPUs
 #  if ( GPU_ARCH == KEPLER  ||  GPU_ARCH == MAXWELL  ||  GPU_ARCH == PASCAL        ||  GPU_ARCH == VOLTA  ||  \
@@ -619,7 +651,11 @@ using complex_type = typename FFT::value_type;
 
 // 4. source-term solver
 //=========================================================================================
+#  if ( EOS == EOS_NUCLEAR )
+#     define SRC_BLOCK_SIZE         256
+#  else
 #     define SRC_BLOCK_SIZE         512
+#  endif
 
 
 

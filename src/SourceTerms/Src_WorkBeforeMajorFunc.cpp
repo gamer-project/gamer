@@ -6,6 +6,12 @@
 #if ( MODEL == HYDRO )
 void Src_WorkBeforeMajorFunc_Deleptonization( const int lv, const double TimeNew, const double TimeOld, const double dt,
                                               double AuxArray_Flt[], int AuxArray_Int[] );
+
+void Src_WorkBeforeMajorFunc_Lightbulb( const int lv, const double TimeNew, const double TimeOld, const double dt,
+                                        double AuxArray_Flt[], int AuxArray_Int[] );
+
+void Src_WorkBeforeMajorFunc_Leakage( const int lv, const double TimeNew, const double TimeOld, const double dt,
+                                      double AuxArray_Flt[], int AuxArray_Int[] );
 #endif
 #ifdef EXACT_COOLING
 void Src_WorkBeforeMajorFunc_ExactCooling( const int lv, const double TimeNew, const double TimeOld, const double dt,
@@ -46,15 +52,26 @@ void Src_WorkBeforeMajorFunc( const int lv, const double TimeNew, const double T
    if ( SrcTerms.Deleptonization )
       Src_WorkBeforeMajorFunc_Deleptonization( lv, TimeNew, TimeOld, dt,
                                                Src_Dlep_AuxArray_Flt, Src_Dlep_AuxArray_Int );
-#  endif
+
+// (2) lightbulb
+   if ( SrcTerms.Lightbulb )
+      Src_WorkBeforeMajorFunc_Lightbulb      ( lv, TimeNew, TimeOld, dt,
+                                               Src_Lightbulb_AuxArray_Flt, Src_Lightbulb_AuxArray_Int );
+
+// (3) leakage
+   if ( SrcTerms.Leakage  &&  lv == 0 )
+      Src_WorkBeforeMajorFunc_Leakage        ( lv, TimeNew, TimeOld, dt,
+                                               Src_Leakage_AuxArray_Flt, Src_Leakage_AuxArray_Int );
+#  endif // #if ( MODEL == HYDRO )
+
 #  ifdef EXACT_COOLING
-// (2) exact cooling
+// (4) exact cooling
    if ( SrcTerms.ExactCooling )
       Src_WorkBeforeMajorFunc_ExactCooling   ( lv, TimeNew, TimeOld, dt,
                                                Src_EC_AuxArray_Flt, Src_EC_AuxArray_Int );
 #  endif
 
-// (3) user-specified source term
+// (5) user-specified source term
 // --> users may not define Src_WorkBeforeMajorFunc_User_Ptr
    if ( SrcTerms.User  &&  Src_WorkBeforeMajorFunc_User_Ptr != NULL )
       Src_WorkBeforeMajorFunc_User_Ptr       ( lv, TimeNew, TimeOld, dt,
