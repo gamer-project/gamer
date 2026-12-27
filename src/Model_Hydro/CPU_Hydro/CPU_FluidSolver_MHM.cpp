@@ -173,13 +173,6 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                       real g_Output[][ CUBE(PS2) ],
                                 const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
                                 const real dt, const real dh, const MicroPhy_t *MicroPhy );
-void CR_UpdateStreaming( real g_Output[][ CUBE(FLU_NXT) ],
-                       const real g_CellVar[][ CUBE(FLU_NXT) ],
-                       const real g_CC_B[][ CUBE(FLU_NXT) ],
-                       const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                       const int NFlux, const int NVar_Out, const int NVar_In, const int NVar_B,
-                       const int out_offset, const int in_offset,
-                       const real dh, const MicroPhy_t *MicroPhy );
 void CR_UpdateOpacity( real g_Output[][ CUBE(FLU_NXT) ],
                        const real g_CC_B[][ CUBE(FLU_NXT) ],
                        const int NVar_Out, const int NVar_In, const int NVar_B,
@@ -238,7 +231,7 @@ static void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
 //
 //
 // Parameter   :  g_Flu_Array_In     : Array storing the input fluid variables
-//                                     --> Non-const for CR_TWOMOMENT since ADV_* are updated in place
+//                                     --> Non-const for CR_TWOMOMENT since ADV_SIGMA is updated in place
 //                g_Flu_Array_Out    : Array to store the output fluid variables
 //                g_Mag_Array_In     : Array storing the input B field (for MHD only)
 //                g_Mag_Array_Out    : Array to store the output B field (for MHD only)
@@ -480,7 +473,7 @@ void CPU_FluidSolver_MHM(
 #        endif // #ifdef MHD
 
 #        ifdef CR_TWOMOMENT
-//       update ADV_* for the half-step CR fluxes
+//       update ADV_SIGMA for the half-step CR fluxes
 //       --> g_Flu_Array_In[P] is updated in place
          CR_UpdateOpacity( g_Flu_Array_In[P],
                            g_PriVar_1PG+MAG_OFFSET,
@@ -503,17 +496,10 @@ void CPU_FluidSolver_MHM(
 
 #        ifdef CR_TWOMOMENT
          CR_TwoMomentFlux_HalfStep( g_Flu_Array_In[P], g_Flux_Half_1PG, g_PriVar_1PG+MAG_OFFSET, dh, &MicroPhy );
-
-//       update ADV_* for the half-step CR source term
 #        ifdef __CUDACC__
          __syncthreads();
 #        endif
-         CR_UpdateStreaming( g_Flu_Array_In[P], g_Flu_Array_In[P], g_PriVar_1PG+MAG_OFFSET,
-                             g_Flux_Half_1PG, N_HF_FLUX, FLU_NXT, FLU_NXT, FLU_NXT, 0, 0, dh, &MicroPhy );
-#        ifdef __CUDACC__
-         __syncthreads();
-#        endif
-#        endif
+#        endif // #ifdef CR_TWOMOMENT
 
 
 //       1-a-3. evaluate electric field and update B field at the half time-step
@@ -551,21 +537,6 @@ void CPU_FluidSolver_MHM(
 
 //          ensure adaptive MinMod_Coeff is non-negative
             AdaptiveMinModCoeff = FMAX( AdaptiveMinModCoeff, (real)0.0 );
-
-
-#           ifdef CR_TWOMOMENT
-//          restore ADV_* overwritten by CR_UpdateStreaming() in the previous iteration
-//          --> same call as at the end of Hydro_RiemannPredict(); its inputs are not modified in this loop
-            if ( Iteration > 0 )
-            {
-               CR_UpdateOpacity( g_PriVar_Half_1PG,
-                                 g_PriVar_Half_1PG+MAG_OFFSET,
-                                 N_HF_VAR, N_HF_VAR, N_HF_VAR, 1, 1, N_HF_VAR-2, dh, &MicroPhy );
-#              ifdef __CUDACC__
-               __syncthreads();
-#              endif
-            }
-#           endif // #ifdef CR_TWOMOMENT
 
 
 //          1-a-5. evaluate the face-centered values by data reconstruction
@@ -629,20 +600,10 @@ void CPU_FluidSolver_MHM(
 #           ifdef CR_TWOMOMENT
             CR_TwoMomentFlux_FullStep( g_FC_Var_1PG, g_PriVar_Half_1PG, g_FC_Flux_1PG,
                                        N_FL_FLUX, NSkip_N, NSkip_T, dh, &MicroPhy );
-
-//          update ADV_* for the full-step CR source term
 #           ifdef __CUDACC__
             __syncthreads();
 #           endif
-            {
-            const int half_offset = ( N_HF_VAR - N_FL_FLUX ) / 2;
-            CR_UpdateStreaming( g_PriVar_Half_1PG, g_PriVar_Half_1PG, g_PriVar_Half_1PG+MAG_OFFSET,
-                                g_FC_Flux_1PG, N_FL_FLUX, N_HF_VAR, N_HF_VAR, N_HF_VAR, half_offset, half_offset, dh, &MicroPhy );
-            }
-#           ifdef __CUDACC__
-            __syncthreads();
-#           endif
-#           endif
+#           endif // #ifdef CR_TWOMOMENT
 
 
             if ( StoreFlux )
@@ -1074,7 +1035,7 @@ void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
    } // i,j,k
 
 
-// update ADV_* of the half-step solution for the full-step CR fluxes
+// update ADV_SIGMA of the half-step solution for the full-step CR fluxes
 #  ifdef CR_TWOMOMENT
 #  ifdef __CUDACC__
    __syncthreads();

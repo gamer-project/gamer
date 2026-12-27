@@ -129,7 +129,7 @@ static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
 // Description : Update streaming opacity (sigma_adv) and velocity (v_adv) for a single cell
 //
 // Note        : 1. sigma_adv is the opacity parallel to B
-//               2. Invoked by CR_UpdateStreaming() and CR_UpdateOpacity()
+//               2. Invoked by CR_UpdateOpacity() and CR_TwoMomentSource_Half/FullStep()
 //
 // Parameter   : Ec          : CR energy density
 //               rho         : gas density
@@ -183,120 +183,17 @@ static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    : CR_UpdateStreaming
-// Description : Update streaming opacity and velocity using flux divergence
-//
-// Note        : 1. Invoke CR_UpdateStreaming_OneCell()
-//               2. Invoked by CPU_FluidSolver_MHM() for both half and full step after the flux term
-//               3. grad_pc is computed from flux divergence (g_Flux)
-//               4. Callers pass the same array to g_Output and g_CellVar, and the same values to NVar_*
-//                  and *_offset; the separate parameters are kept for a future dedicated ADV_* buffer
-//
-// Parameter   : g_Output     : Array to store the updated streaming fields (ADV_SIGMA, ADV_V*)
-//               g_CellVar    : Array storing input cell-centered DENS and CR_E
-//               g_CC_B       : Array storing input cell-centered B field
-//               g_Flux       : Array storing the input fluxes [][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ]
-//               NFlux        : Stride for accessing g_Flux[] (N_HF_FLUX or N_FL_FLUX)
-//               NVar_Out     : Stride for accessing g_Output[] (FLU_NXT or N_HF_VAR)
-//               NVar_In      : Stride for accessing g_CellVar[] (FLU_NXT or N_HF_VAR)
-//               NVar_B       : Stride for accessing g_CC_B[] (FLU_NXT or N_HF_VAR)
-//               out_offset   : Offset between flux cell index and output index
-//               in_offset    : Offset between flux cell index and input index
-//               dh           : Cell size
-//               MicroPhy     : Microphysics object
-//
-// Return      : g_Output[ADV_*]
-//
-// Reference   : Athena++ src/cr/cr.cpp DefaultStreaming()
-//-------------------------------------------------------------------------------------------------------
-GPU_DEVICE
-void CR_UpdateStreaming( real g_Output[][ CUBE(FLU_NXT) ],
-                       const real g_CellVar[][ CUBE(FLU_NXT) ],
-                       const real g_CC_B[][ CUBE(FLU_NXT) ],
-                       const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                       const int NFlux, const int NVar_Out, const int NVar_In, const int NVar_B,
-                       const int out_offset, const int in_offset,
-                       const real dh, const MicroPhy_t *MicroPhy )
-{
-   const real vmax = MicroPhy->CR_vmax;
-   const real _dh  = (real)1.0 / dh;
-   const int  didx_flux[3] = { 1, NFlux, SQR(NFlux) };
-   const int  CRF_v[3] = { CR_F1, CR_F2, CR_F3 };
-
-// loop bounds
-   const int cell_offset  = 1;  // skip boundary cells
-   const int cell_size_i  = NFlux - 2*cell_offset;
-   const int cell_size_j  = NFlux - 2*cell_offset;
-   const int cell_size_k  = NFlux - 2*cell_offset;
-   const int cell_size_ij = cell_size_i * cell_size_j;
-
-   CGPU_LOOP( idx_cell, cell_size_i*cell_size_j*cell_size_k )
-   {
-//    flux cell indices
-      const int i_cell = idx_cell % cell_size_i + cell_offset;
-      const int j_cell = idx_cell % cell_size_ij / cell_size_i + cell_offset;
-      const int k_cell = idx_cell / cell_size_ij + cell_offset;
-      const int idx_flux = IDX321( i_cell, j_cell, k_cell, NFlux, NFlux );
-
-//    output indices with out_offset
-      const int i_out = i_cell + out_offset;
-      const int j_out = j_cell + out_offset;
-      const int k_out = k_cell + out_offset;
-      const int idx_out = IDX321( i_out, j_out, k_out, NVar_Out, NVar_Out );
-
-//    input indices with in_offset
-      const int i_in = i_cell + in_offset;
-      const int j_in = j_cell + in_offset;
-      const int k_in = k_cell + in_offset;
-      const int idx_in = IDX321( i_in, j_in, k_in, NVar_In, NVar_In );
-
-//    B field index
-      const int idx_B = IDX321( i_in, j_in, k_in, NVar_B, NVar_B );
-
-//    compute grad_pc from flux divergence
-      real grad_pc[3];
-      for (int n=0; n<3; n++) {
-         grad_pc[n] = (real)0.0;
-         for (int d=0; d<3; d++)
-            grad_pc[n] += g_Flux[d][ CRF_v[n] ][idx_flux] - g_Flux[d][ CRF_v[n] ][ idx_flux - didx_flux[d] ];
-         grad_pc[n] *= _dh / vmax;
-      }
-
-      const real Ec  = g_CellVar[CR_E ][idx_in];
-      const real rho = g_CellVar[DENS][idx_in];
-      const real Bx  = g_CC_B[0][idx_B];
-      const real By  = g_CC_B[1][idx_B];
-      const real Bz  = g_CC_B[2][idx_B];
-
-//    compute new sigma_adv and v_adv
-      real sigma_adv_new;
-      real v_adv_new[3];
-      CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, vmax, sigma_adv_new, v_adv_new, MicroPhy );
-
-      g_Output[ADV_SIGMA][idx_out] = sigma_adv_new;
-      g_Output[ADV_VX   ][idx_out] = v_adv_new[0];
-      g_Output[ADV_VY   ][idx_out] = v_adv_new[1];
-      g_Output[ADV_VZ   ][idx_out] = v_adv_new[2];
-
-   } // CGPU_LOOP
-
-} // FUNCTION : CR_UpdateStreaming
-
-
-
-//-------------------------------------------------------------------------------------------------------
 // Function    : CR_UpdateOpacity
-// Description : Update streaming opacity and velocity using the central-difference CR pressure gradient
+// Description : Update streaming opacity using the central-difference CR pressure gradient
 //
 // Note        : 1. Invoke CR_UpdateStreaming_OneCell()
 //               2. Invoked by CPU_FluidSolver_MHM() before the half-step flux and by Hydro_RiemannPredict()
 //                  after the half-step source term (for the full-step)
-//                  --> also invoked by CPU_FluidSolver_MHM() to restore ADV_* before a retry
 //               3. grad_pc is computed with central differences of CR pressure
 //               4. g_Output[] may be conserved (g_Flu_Array_In) or primitive (g_PriVar_Half): safe
-//                  because only DENS, CR_E, and ADV_* are accessed
+//                  because only DENS, CR_E, and ADV_SIGMA are accessed
 //
-// Parameter   : g_Output     : Array to store the updated streaming fields (ADV_SIGMA, ADV_V*)
+// Parameter   : g_Output     : Array to store the updated streaming opacity (ADV_SIGMA)
 //                              --> also storing input cell-centered DENS and CR_E
 //               g_CC_B       : Array storing input cell-centered B field
 //               NVar_Out     : Stride for accessing g_Output[] (FLU_NXT or N_HF_VAR)
@@ -308,7 +205,7 @@ void CR_UpdateStreaming( real g_Output[][ CUBE(FLU_NXT) ],
 //               dh           : Cell size
 //               MicroPhy     : Microphysics object
 //
-// Return      : g_Output[ADV_*]
+// Return      : g_Output[ADV_SIGMA]
 //
 // Reference   : Athena++ src/cr/cr.cpp DefaultOpacity()
 //-------------------------------------------------------------------------------------------------------
@@ -368,15 +265,12 @@ void CR_UpdateOpacity( real g_Output[][ CUBE(FLU_NXT) ],
       const real By  = g_CC_B[1][idx_B];
       const real Bz  = g_CC_B[2][idx_B];
 
-//    compute new sigma_adv and v_adv
+//    compute new sigma_adv
       real sigma_adv;
       real v_adv[3];
       CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, vmax, sigma_adv, v_adv, MicroPhy );
 
       g_Output[ADV_SIGMA][idx_out] = sigma_adv;
-      g_Output[ADV_VX   ][idx_out] = v_adv[0];
-      g_Output[ADV_VY   ][idx_out] = v_adv[1];
-      g_Output[ADV_VZ   ][idx_out] = v_adv[2];
 
    } // CGPU_LOOP
 
@@ -588,15 +482,15 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
 // Note        : 1. Donor-cell reconstruction, since Athena++ forces it at VL2 stage 1
 //               2. vdiff is evaluated at cell centers with the stored ADV_SIGMA
 //               3. Overwrites g_Flux_Half[CR_*] computed by Hydro_RiemannPredict_Flux()
-//                  and zeroes g_Flux_Half[ADV_*] (recomputed each step, never advected)
+//                  and zeroes g_Flux_Half[ADV_SIGMA] (recomputed each step, never advected)
 //
 // Parameter   : g_ConVar    : Array storing the input cell-centered conserved variables
-//               g_Flux_Half : Array storing the face-centered fluxes (CR_* and ADV_* slots are overwritten)
+//               g_Flux_Half : Array storing the face-centered fluxes (CR_* and ADV_SIGMA slots are overwritten)
 //               g_CC_B      : Array storing the input cell-centered B field
 //               dh          : Cell size
 //               MicroPhy    : Microphysics object
 //
-// Return      : g_Flux_Half[CR_*/ADV_*]
+// Return      : g_Flux_Half[CR_*/ADV_SIGMA]
 //
 // Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
@@ -691,11 +585,8 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
          g_Flux_Half[d][CR_F2][idx_flux] = flux_F[1];
          g_Flux_Half[d][CR_F3][idx_flux] = flux_F[2];
 
-//       6. zero the ADV_* fluxes so ADV_* are not advected
+//       6. zero the ADV_SIGMA flux so ADV_SIGMA is not advected
          g_Flux_Half[d][ADV_SIGMA][idx_flux] = (real)0.0;
-         g_Flux_Half[d][ADV_VX   ][idx_flux] = (real)0.0;
-         g_Flux_Half[d][ADV_VY   ][idx_flux] = (real)0.0;
-         g_Flux_Half[d][ADV_VZ   ][idx_flux] = (real)0.0;
 
       } // CGPU_LOOP( idx, size_i*size_j*size_k )
    } // for (int d=0; d<3; d++)
@@ -713,18 +604,18 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 // Note        : 1. Fluxes are computed from reconstructed left/right states
 //               2. vdiff is computed from cell-centered g_PriVar_Half
 //               3. Overwrites g_FC_Flux[CR_*] computed by Hydro_ComputeFlux()
-//                  and zeroes g_FC_Flux[ADV_*] (recomputed each step, never advected)
+//                  and zeroes g_FC_Flux[ADV_SIGMA] (recomputed each step, never advected)
 //
 // Parameter   : g_FC_Var      : Array storing the input reconstructed face-centered conserved variables
 //               g_PriVar_Half : Array storing the input cell-centered half-step variables
-//               g_FC_Flux     : Array storing the full-step fluxes (CR_* and ADV_* slots are overwritten)
+//               g_FC_Flux     : Array storing the full-step fluxes (CR_* and ADV_SIGMA slots are overwritten)
 //               NFlux         : Stride for accessing g_FC_Flux[]
 //               NSkip_N       : Number of fluxes to skip at the beginning and end in the normal direction
 //               NSkip_T       : Number of fluxes to skip at the beginning and end in the transverse direction
 //               dh            : Cell size
 //               MicroPhy      : Microphysics object
 //
-// Return      : g_FC_Flux[CR_*/ADV_*]
+// Return      : g_FC_Flux[CR_*/ADV_SIGMA]
 //
 // Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
@@ -834,11 +725,8 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
          g_FC_Flux[d][CR_F2][idx_flux] = flux_F[1];
          g_FC_Flux[d][CR_F3][idx_flux] = flux_F[2];
 
-//       6. zero the ADV_* fluxes so ADV_* are not advected
+//       6. zero the ADV_SIGMA flux so ADV_SIGMA is not advected
          g_FC_Flux[d][ADV_SIGMA][idx_flux] = (real)0.0;
-         g_FC_Flux[d][ADV_VX   ][idx_flux] = (real)0.0;
-         g_FC_Flux[d][ADV_VY   ][idx_flux] = (real)0.0;
-         g_FC_Flux[d][ADV_VZ   ][idx_flux] = (real)0.0;
 
       } // CGPU_LOOP( idx, idx_flux_e[0]*idx_flux_e[1]*idx_flux_e[2] )
    } // for (int d=0; d<3; d++)
@@ -860,6 +748,7 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 //                  (= Athena++ stage-1 pre-stage w) just to match Athena++
 //               5. Rotation uses the t^n B_n[], not the half-step OneCell[MAG_OFFSET+*]
 //                  (= Athena++ stage-1 b_angle) just to match Athena++
+//               6. sigma_adv and v_adv use grad(Pc) from g_Flux_Half, and Ec, rho, and B at t^n
 //
 // Parameter   : OneCell     : Single-cell fluid array to update
 //               g_ConVar_In : Array storing the input cell-centered conserved variables
@@ -917,18 +806,30 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
    CR_ComputeBFieldAngles( Bx, By, Bz, sint, cost, sinp, cosp );
 
 // 5. compute the total velocity
-//    --> ADV_* in g_ConVar_In[] are set by CR_UpdateStreaming()
-   const real v_adv_x = g_ConVar_In[ADV_VX][idx_in];
-   const real v_adv_y = g_ConVar_In[ADV_VY][idx_in];
-   const real v_adv_z = g_ConVar_In[ADV_VZ][idx_in];
+// 5-1. grad(Pc)[n] = div(flux of CR_F(n+1))/vmax
+   const real _dh = (real)1.0 / dh;
+   const int  CRF_v[3] = { CR_F1, CR_F2, CR_F3 };
+   real grad_pc[3];
+   for (int n=0; n<3; n++) {
+      grad_pc[n] = (real)0.0;
+      for (int d=0; d<3; d++)
+         grad_pc[n] += g_Flux_Half[d][ CRF_v[n] ][idx_flux] - g_Flux_Half[d][ CRF_v[n] ][ idx_flux - didx_flux[d] ];
+      grad_pc[n] *= _dh / vmax;
+   }
 
+// 5-2. streaming opacity and velocity (see Note 6)
+   real sigma_adv_para, v_adv[3];
+   CR_UpdateStreaming_OneCell( g_ConVar_In[CR_E][idx_in], g_ConVar_In[DENS][idx_in], Bx, By, Bz,
+                               grad_pc, vmax, sigma_adv_para, v_adv, MicroPhy );
+
+// 5-3. add the streaming velocity
    real vtot1 = v1;
    real vtot2 = v2;
    real vtot3 = v3;
    if ( CR_stream ) {
-      vtot1 += v_adv_x;
-      vtot2 += v_adv_y;
-      vtot3 += v_adv_z;
+      vtot1 += v_adv[0];
+      vtot2 += v_adv[1];
+      vtot3 += v_adv[2];
    }
 
 // 6. save original CR energy and flux for the floor check and gas back-reaction
@@ -954,7 +855,6 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 // 8. compute effective opacity
    const real sigma_diff = MicroPhy->CR_sigma;
    const real sigma_diff_perp = MicroPhy->CR_sigma_perp;
-   const real sigma_adv_para = g_ConVar_In[ADV_SIGMA][idx_in];
    const real sigma_adv_perp = MicroPhy->CR_max_opacity;
 
    real sigma_x = sigma_diff;
@@ -1020,18 +920,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 #  endif
 
 // 11. compute perpendicular work ec_source = v_perp*grad(Pc)
-// --> grad(Pc)[n] = div(flux of CR_F(n+1))/vmax, as in CR_UpdateStreaming()
 #  ifdef MHD
-   const real _dh = (real)1.0 / dh;
-   const int  CRF_v[3] = { CR_F1, CR_F2, CR_F3 };
-   real grad_pc[3];
-   for (int n=0; n<3; n++) {
-      grad_pc[n] = (real)0.0;
-      for (int d=0; d<3; d++)
-         grad_pc[n] += g_Flux_Half[d][ CRF_v[n] ][idx_flux] - g_Flux_Half[d][ CRF_v[n] ][ idx_flux - didx_flux[d] ];
-      grad_pc[n] *= _dh * invlim;
-   }
-
    real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
    RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
 
@@ -1088,6 +977,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 //                  (= Athena++ stage-2 pre-stage w) just to match Athena++
 //               5. Rotation uses the half-step B in g_PriVar_Half[MAG_OFFSET+*]
 //                  (= Athena++ stage-2 b_angle)
+//               6. sigma_adv and v_adv use grad(Pc) from g_Flux, and Ec, rho, and B at the half step
 //
 // Parameter   : g_PriVar_Half : Array storing the input cell-centered half-step primitive variables
 //               g_Output      : Array storing the post-flux fluid data to update
@@ -1156,18 +1046,32 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
       CR_ComputeBFieldAngles( Bx, By, Bz, sint, cost, sinp, cosp );
 
 //    5. compute the total velocity
-//       --> ADV_* in g_PriVar_Half[] are set by CR_UpdateStreaming()
-      const real v_adv_x = g_PriVar_Half[ADV_VX][idx_pvar];
-      const real v_adv_y = g_PriVar_Half[ADV_VY][idx_pvar];
-      const real v_adv_z = g_PriVar_Half[ADV_VZ][idx_pvar];
+//    5-1. grad(Pc)[n] = div(flux of CR_F(n+1))/vmax
+      const real _dh = (real)1.0 / dh;
+//    +1: skip the extra transverse fluxes used only by the CT electric field (as in Hydro_FullStepUpdate())
+      const int  idx_flux = IDX321( i_out+1, j_out+1, k_out+1, N_FL_FLUX, N_FL_FLUX );
+      const int  CRF_v[3] = { CR_F1, CR_F2, CR_F3 };
+      real grad_pc[3];
+      for (int n=0; n<3; n++) {
+         grad_pc[n] = (real)0.0;
+         for (int d=0; d<3; d++)
+            grad_pc[n] += g_Flux[d][ CRF_v[n] ][idx_flux] - g_Flux[d][ CRF_v[n] ][ idx_flux - didx_flux[d] ];
+         grad_pc[n] *= _dh / vmax;
+      }
 
+//    5-2. streaming opacity and velocity (see Note 6)
+      real sigma_adv_para, v_adv[3];
+      CR_UpdateStreaming_OneCell( g_PriVar_Half[CR_E][idx_pvar], g_PriVar_Half[DENS][idx_pvar], Bx, By, Bz,
+                                  grad_pc, vmax, sigma_adv_para, v_adv, MicroPhy );
+
+//    5-3. add the streaming velocity
       real vtot1 = v1;
       real vtot2 = v2;
       real vtot3 = v3;
       if ( CR_stream ) {
-         vtot1 += v_adv_x;
-         vtot2 += v_adv_y;
-         vtot3 += v_adv_z;
+         vtot1 += v_adv[0];
+         vtot2 += v_adv[1];
+         vtot3 += v_adv[2];
       }
 
 //    6. save original CR energy and flux for the floor check and gas back-reaction
@@ -1193,7 +1097,6 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
 //    8. compute effective opacity
       const real sigma_diff = MicroPhy->CR_sigma;
       const real sigma_diff_perp = MicroPhy->CR_sigma_perp;
-      const real sigma_adv_para = g_PriVar_Half[ADV_SIGMA][idx_pvar];
       const real sigma_adv_perp = MicroPhy->CR_max_opacity;
 
       real sigma_x = sigma_diff;
@@ -1259,20 +1162,7 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
 #     endif
 
 //    11. compute perpendicular work ec_source = v_perp*grad(Pc)
-//    --> grad(Pc)[n] = div(flux of CR_F(n+1))/vmax, as in CR_UpdateStreaming()
 #     ifdef MHD
-      const real _dh = (real)1.0 / dh;
-//    +1: skip the extra transverse fluxes used only by the CT electric field (as in Hydro_FullStepUpdate())
-      const int  idx_flux = IDX321( i_out+1, j_out+1, k_out+1, N_FL_FLUX, N_FL_FLUX );
-      const int  CRF_v[3] = { CR_F1, CR_F2, CR_F3 };
-      real grad_pc[3];
-      for (int n=0; n<3; n++) {
-         grad_pc[n] = (real)0.0;
-         for (int d=0; d<3; d++)
-            grad_pc[n] += g_Flux[d][ CRF_v[n] ][idx_flux] - g_Flux[d][ CRF_v[n] ][ idx_flux - didx_flux[d] ];
-         grad_pc[n] *= _dh * invlim;
-      }
-
       real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
       RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
 
