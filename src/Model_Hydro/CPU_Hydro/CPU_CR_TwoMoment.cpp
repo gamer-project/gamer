@@ -874,9 +874,6 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
    const real rhs4 = fr3;
 
 // coefficients for Ec equation (row 1)
-   const real coef_11 = (real)1.0 - dt_source * sigma_x * vtot1 * v1 * invlim * ((real)4.0/(real)3.0)
-                                  - dt_source * sigma_y * vtot2 * v2 * invlim * ((real)4.0/(real)3.0)
-                                  - dt_source * sigma_z * vtot3 * v3 * invlim * ((real)4.0/(real)3.0);
    const real coef_12 = dt_source * sigma_x * vtot1;
    const real coef_13 = dt_source * sigma_y * vtot2;
    const real coef_14 = dt_source * sigma_z * vtot3;
@@ -894,9 +891,10 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
    const real coef_44 = (real)1.0 + dt_source * vmax * sigma_z;
 
 // solve by substitution
-   const real e_coef = coef_11 - coef_12 * coef_21 / coef_22
-                               - coef_13 * coef_31 / coef_33
-                               - coef_14 * coef_41 / coef_44;
+// --> cancel the large terms analytically to avoid round-off errors
+   const real e_coef = (real)1.0 - coef_12 * v1 * invlim * ((real)4.0/(real)3.0) / coef_22
+                                 - coef_13 * v2 * invlim * ((real)4.0/(real)3.0) / coef_33
+                                 - coef_14 * v3 * invlim * ((real)4.0/(real)3.0) / coef_44;
 
    real new_ec = rhs1 - coef_12 * rhs2 / coef_22
                       - coef_13 * rhs3 / coef_33
@@ -1116,9 +1114,6 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
       const real rhs4 = fr3;
 
 //    coefficients for Ec equation (row 1)
-      const real coef_11 = (real)1.0 - dt * sigma_x * vtot1 * v1 * invlim * ((real)4.0/(real)3.0)
-                                     - dt * sigma_y * vtot2 * v2 * invlim * ((real)4.0/(real)3.0)
-                                     - dt * sigma_z * vtot3 * v3 * invlim * ((real)4.0/(real)3.0);
       const real coef_12 = dt * sigma_x * vtot1;
       const real coef_13 = dt * sigma_y * vtot2;
       const real coef_14 = dt * sigma_z * vtot3;
@@ -1136,9 +1131,10 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
       const real coef_44 = (real)1.0 + dt * vmax * sigma_z;
 
 //    solve by substitution
-      const real e_coef = coef_11 - coef_12 * coef_21 / coef_22
-                                  - coef_13 * coef_31 / coef_33
-                                  - coef_14 * coef_41 / coef_44;
+//    --> cancel the large terms analytically to avoid round-off errors
+      const real e_coef = (real)1.0 - coef_12 * v1 * invlim * ((real)4.0/(real)3.0) / coef_22
+                                    - coef_13 * v2 * invlim * ((real)4.0/(real)3.0) / coef_33
+                                    - coef_14 * v3 * invlim * ((real)4.0/(real)3.0) / coef_44;
 
       real new_ec = rhs1 - coef_12 * rhs2 / coef_22
                          - coef_13 * rhs3 / coef_33
