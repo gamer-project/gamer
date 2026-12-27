@@ -1,0 +1,26 @@
+rules:
+  - id: transient
+    match: { transient: true }
+    action: warn
+  - id: picture
+    description: Picture
+    match: { mime_types: ["image/*"] }
+    action: warn
+  - id: picture-done
+    match: { mime_types: ["image/*"] }
+    action: stop
+  - id: binary
+    description: Binary files don't belong in the repository
+    match: { binary: true }
+    action: error
+  - id: known-large-text
+    match: { globs: ["/src/Output/Output_DumpData_Total_HDF5.cpp"] }
+    action: stop
+  - id: large-text
+    description: Large text file
+    match: { size: ">200KB" }
+    action: warn
+  - id: notebook
+    description: Clear the notebook's output before committing
+    match: { extensions: [ipynb], size: ">10KB" }
+    action: warn

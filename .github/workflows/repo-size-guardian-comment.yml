@@ -1,0 +1,16 @@
+name: Repo Size Guardian comment
+on:
+  workflow_run:
+    workflows: [Repo Size Guardian]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: technic960183/repo-size-guardian/comment@v1

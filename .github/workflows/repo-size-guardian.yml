@@ -1,0 +1,11 @@
+name: Repo Size Guardian
+on: pull_request
+
+jobs:
+  repo-size-guardian:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0    # full history, so every commit can be checked
+      - uses: technic960183/repo-size-guardian@v1
