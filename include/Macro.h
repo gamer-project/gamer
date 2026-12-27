@@ -203,7 +203,7 @@
 # ifdef COSMIC_RAY
 #  define NCOMP_PASSIVE_BUILTIN1    1
 # elif defined CR_TWOMOMENT
-#  define NCOMP_PASSIVE_BUILTIN1    5
+#  define NCOMP_PASSIVE_BUILTIN1    4
 # else
 #  define NCOMP_PASSIVE_BUILTIN1    0
 # endif
@@ -338,15 +338,11 @@
 //    CR_E      : CR energy density Ec
 //    CR_F1/2/3 : REDUCED CR energy flux Fc/CR_VMAX (same convention as Athena++'s u_cr(1:3));
 //                multiply by CR_VMAX to get the physical flux
-//    ADV_SIGMA : streaming opacity sigma_adv (parallel to B)
-//    --> ADV_SIGMA is an evolving work array updated by CR_UpdateOpacity(),
-//        not a physical passive scalar
 #  define CR_E                ( PASSIVE_NEXT_IDX3 )
 #  define CR_F1               ( CR_E - 1          )
 #  define CR_F2               ( CR_F1 - 1         )
 #  define CR_F3               ( CR_F2 - 1         )
-#  define ADV_SIGMA           ( CR_F3 - 1         )
-#  define PASSIVE_NEXT_IDX4   ( ADV_SIGMA - 1     )
+#  define PASSIVE_NEXT_IDX4   ( CR_F3 - 1         )
 # else
 #  define PASSIVE_NEXT_IDX4   ( PASSIVE_NEXT_IDX3 )
 # endif
@@ -399,8 +395,7 @@
 #  define FLUX_CR_F1       ( FLUX_CR_E - 1   )
 #  define FLUX_CR_F2       ( FLUX_CR_F1 - 1  )
 #  define FLUX_CR_F3       ( FLUX_CR_F2 - 1  )
-#  define FLUX_ADV_SIGMA   ( FLUX_CR_F3 - 1  )
-#  define FLUX_NEXT_IDX4   ( FLUX_ADV_SIGMA - 1 )
+#  define FLUX_NEXT_IDX4   ( FLUX_CR_F3 - 1  )
 # else
 #  define FLUX_NEXT_IDX4   ( FLUX_NEXT_IDX3     )
 # endif
@@ -436,7 +431,6 @@
 #  define _CR_F1              ( 1L << CR_F1 )
 #  define _CR_F2              ( 1L << CR_F2 )
 #  define _CR_F3              ( 1L << CR_F3 )
-#  define _ADV_SIGMA          ( 1L << ADV_SIGMA )
 # endif
 
 #endif // #if ( NCOMP_PASSIVE > 0 )
@@ -729,7 +723,7 @@
 #     define FLU_GHOST_SIZE         ( 1 + LR_GHOST_SIZE )
 #  elif ( FLU_SCHEME == MHM_RP )
 #    ifdef CR_TWOMOMENT
-//    one extra ghost layer for the outermost ADV_SIGMA in CR_UpdateOpacity()
+//    one extra ghost layer for the central difference in CR_ComputeOpacity()
 #     define FLU_GHOST_SIZE         ( 3 + LR_GHOST_SIZE )
 #    else
 #     define FLU_GHOST_SIZE         ( 2 + LR_GHOST_SIZE )

@@ -172,11 +172,6 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                       real g_Output[][ CUBE(PS2) ],
                                 const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
                                 const real dt, const real dh, const MicroPhy_t *MicroPhy );
-void CR_UpdateOpacity( real g_Output[][ CUBE(FLU_NXT) ],
-                       const real g_CC_B[][ CUBE(FLU_NXT) ],
-                       const int NVar_Out, const int NVar_In, const int NVar_B,
-                       const int out_offset, const int in_offset, const int NSize,
-                       const real dh, const MicroPhy_t *MicroPhy );
 #endif // #ifdef CR_TWOMOMENT
 
 #endif // #ifdef __CUDACC__ ... else ...
@@ -229,7 +224,6 @@ static void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
 //
 //
 // Parameter   :  g_Flu_Array_In     : Array storing the input fluid variables
-//                                     --> Non-const for CR_TWOMOMENT since ADV_SIGMA is updated in place
 //                g_Flu_Array_Out    : Array to store the output fluid variables
 //                g_Mag_Array_In     : Array storing the input B field (for MHD only)
 //                g_Mag_Array_Out    : Array to store the output B field (for MHD only)
@@ -291,11 +285,7 @@ static void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
 #ifdef __CUDACC__
 __global__
 void CUFLU_FluidSolver_MHM(
-#ifdef CR_TWOMOMENT
-         real   g_Flu_Array_In [][NCOMP_TOTAL][ CUBE(FLU_NXT) ],
-#else
    const real   g_Flu_Array_In [][NCOMP_TOTAL][ CUBE(FLU_NXT) ],
-#endif
          real   g_Flu_Array_Out[][NCOMP_TOTAL][ CUBE(PS2) ],
    const real   g_Mag_Array_In [][NCOMP_MAG][ FLU_NXT_P1*SQR(FLU_NXT) ],
          real   g_Mag_Array_Out[][NCOMP_MAG][ PS2P1*SQR(PS2) ],
@@ -323,11 +313,7 @@ void CUFLU_FluidSolver_MHM(
    const EoS_t EoS, const MicroPhy_t MicroPhy )
 #else
 void CPU_FluidSolver_MHM(
-#ifdef CR_TWOMOMENT
-         real   g_Flu_Array_In [][NCOMP_TOTAL][ CUBE(FLU_NXT) ],
-#else
    const real   g_Flu_Array_In [][NCOMP_TOTAL][ CUBE(FLU_NXT) ],
-#endif
          real   g_Flu_Array_Out[][NCOMP_TOTAL][ CUBE(PS2) ],
    const real   g_Mag_Array_In [][NCOMP_MAG][ FLU_NXT_P1*SQR(FLU_NXT) ],
          real   g_Mag_Array_Out[][NCOMP_MAG][ PS2P1*SQR(PS2) ],
@@ -469,17 +455,6 @@ void CPU_FluidSolver_MHM(
          __syncthreads();
 #        endif
 #        endif // #ifdef MHD
-
-#        ifdef CR_TWOMOMENT
-//       update ADV_SIGMA for the half-step CR fluxes
-//       --> g_Flu_Array_In[P] is updated in place
-         CR_UpdateOpacity( g_Flu_Array_In[P],
-                           g_PriVar_1PG+MAG_OFFSET,
-                           FLU_NXT, FLU_NXT, FLU_NXT, 1, 1, FLU_NXT-2, dh, &MicroPhy );
-#        ifdef __CUDACC__
-         __syncthreads();
-#        endif
-#        endif // #ifdef CR_TWOMOMENT
 
 //       1-a-2. evaluate the half-step first-order fluxes by Riemann solver
 //       hydrodynamic fluxes
@@ -637,7 +612,6 @@ void CPU_FluidSolver_MHM(
                                   Iteration, MinMod_MaxIter );
 
 //          add the two-moment cosmic-ray source term
-//          --> no CR_UpdateOpacity() afterward since it is invoked at the beginning of the next step
 #           ifdef CR_TWOMOMENT
             CR_TwoMomentSource_FullStep( g_PriVar_Half_1PG, g_Flu_Array_Out[P], g_FC_Flux_1PG,
                                          dt, dh, &MicroPhy );
@@ -1025,16 +999,6 @@ void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
 #     endif
    } // i,j,k
 
-
-// update ADV_SIGMA of the half-step solution for the full-step CR fluxes
-#  ifdef CR_TWOMOMENT
-#  ifdef __CUDACC__
-   __syncthreads();
-#  endif
-   CR_UpdateOpacity( g_PriVar_Half,
-                     g_PriVar_Half+MAG_OFFSET,
-                     N_HF_VAR, N_HF_VAR, N_HF_VAR, 1, 1, N_HF_VAR-2, dh, MicroPhy );
-#  endif
 
 #  ifdef __CUDACC__
    __syncthreads();

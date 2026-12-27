@@ -2050,7 +2050,7 @@ void Aux_Check_Parameter()
 #     error : ERROR : DUAL_ENERGY is not supported for CR_TWOMOMENT !!
 #  endif
 
-// one extra ghost layer for the outermost ADV_SIGMA in CR_UpdateOpacity()
+// one extra ghost layer for the central difference in CR_ComputeOpacity()
 #  if ( FLU_GHOST_SIZE != 3 + LR_GHOST_SIZE )
 #     error : ERROR : CR_TWOMOMENT requires FLU_GHOST_SIZE == 3 + LR_GHOST_SIZE !!
 #  endif

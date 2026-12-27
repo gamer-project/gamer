@@ -129,7 +129,7 @@ static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
 // Description : Update streaming opacity (sigma_adv) and velocity (v_adv) for a single cell
 //
 // Note        : 1. sigma_adv is the opacity parallel to B
-//               2. Invoked by CR_UpdateOpacity() and CR_TwoMomentSource_Half/FullStep()
+//               2. Invoked by CR_ComputeOpacity() and CR_TwoMomentSource_Half/FullStep()
 //
 // Parameter   : Ec          : CR energy density
 //               rho         : gas density
@@ -183,98 +183,63 @@ static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    : CR_UpdateOpacity
-// Description : Update streaming opacity using the central-difference CR pressure gradient
+// Function    : CR_ComputeOpacity
+// Description : Compute the streaming opacity of a single cell using the central-difference CR pressure gradient
 //
 // Note        : 1. Invoke CR_UpdateStreaming_OneCell()
-//               2. Invoked by CPU_FluidSolver_MHM() before the half-step flux and by Hydro_RiemannPredict()
-//                  after the half-step source term (for the full-step)
+//               2. Invoked by CR_TwoMomentFlux_HalfStep() and CR_TwoMomentFlux_FullStep()
 //               3. grad_pc is computed with central differences of CR pressure
-//               4. g_Output[] may be conserved (g_Flu_Array_In) or primitive (g_PriVar_Half): safe
-//                  because only DENS, CR_E, and ADV_SIGMA are accessed
+//                  --> the target cell must not be on the array boundary
+//               4. g_Var[] may be conserved (g_ConVar) or primitive (g_PriVar_Half): safe
+//                  because only DENS and CR_E are accessed
 //
-// Parameter   : g_Output     : Array to store the updated streaming opacity (ADV_SIGMA)
-//                              --> also storing input cell-centered DENS and CR_E
-//               g_CC_B       : Array storing input cell-centered B field
-//               NVar_Out     : Stride for accessing g_Output[] (FLU_NXT or N_HF_VAR)
-//               NVar_In      : Stride for accessing g_Output[] (FLU_NXT or N_HF_VAR)
-//               NVar_B       : Stride for accessing g_CC_B[] (FLU_NXT or N_HF_VAR)
-//               out_offset   : Offset between loop index and output index
-//               in_offset    : Offset between loop index and input index
-//               NSize        : Number of cells to update along each direction
+// Parameter   : g_Var        : Array storing the input cell-centered DENS and CR_E
+//               g_CC_B       : Array storing the input cell-centered B field
+//               idx          : Cell index for accessing g_Var[] and g_CC_B[]
+//               NVar         : Stride for accessing g_Var[] and g_CC_B[] (FLU_NXT or N_HF_VAR)
 //               dh           : Cell size
 //               MicroPhy     : Microphysics object
 //
-// Return      : g_Output[ADV_SIGMA]
+// Return      : sigma_adv
 //
 // Reference   : Athena++ src/cr/cr.cpp DefaultOpacity()
 //-------------------------------------------------------------------------------------------------------
 GPU_DEVICE
-void CR_UpdateOpacity( real g_Output[][ CUBE(FLU_NXT) ],
-                       const real g_CC_B[][ CUBE(FLU_NXT) ],
-                       const int NVar_Out, const int NVar_In, const int NVar_B,
-                       const int out_offset, const int in_offset, const int NSize,
-                       const real dh, const MicroPhy_t *MicroPhy )
+static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
+                               const real g_CC_B[][ CUBE(FLU_NXT) ],
+                               const int idx, const int NVar,
+                               const real dh, const MicroPhy_t *MicroPhy )
 {
+// opacity is not used without streaming
+   if ( !MicroPhy->CR_stream )   return MicroPhy->CR_max_opacity;
+
    const real vmax   = MicroPhy->CR_vmax;
    const real _2dh   = (real)0.5 / dh;
+   const int  didx_j = NVar;
+   const int  didx_k = SQR( NVar );
 
-   const int size_ij = NSize * NSize;
+// compute grad(Pc) using central differences
+// Pc = Ec / 3, so grad(Pc) = (1/3) * grad(Ec)
+   real grad_pc[3];
+   grad_pc[0] = ( g_Var[CR_E][idx+1     ] - g_Var[CR_E][idx-1     ] ) / (real)3.0 * _2dh;
+   grad_pc[1] = ( g_Var[CR_E][idx+didx_j] - g_Var[CR_E][idx-didx_j] ) / (real)3.0 * _2dh;
+   grad_pc[2] = ( g_Var[CR_E][idx+didx_k] - g_Var[CR_E][idx-didx_k] ) / (real)3.0 * _2dh;
 
-   CGPU_LOOP( idx_cell, NSize*NSize*NSize )
-   {
-//    cell indices
-      const int i_cell = idx_cell % NSize;
-      const int j_cell = idx_cell % size_ij / NSize;
-      const int k_cell = idx_cell / size_ij;
+// get cell-centered values
+   const real Ec  = g_Var[CR_E ][idx];
+   const real rho = g_Var[DENS][idx];
+   const real Bx  = g_CC_B[0][idx];
+   const real By  = g_CC_B[1][idx];
+   const real Bz  = g_CC_B[2][idx];
 
-//    output indices
-      const int i_out = i_cell + out_offset;
-      const int j_out = j_cell + out_offset;
-      const int k_out = k_cell + out_offset;
-      const int idx_out = IDX321( i_out, j_out, k_out, NVar_Out, NVar_Out );
+// compute sigma_adv
+   real sigma_adv;
+   real v_adv[3];
+   CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, vmax, sigma_adv, v_adv, MicroPhy );
 
-//    input indices for central difference
-      const int i_in = i_cell + in_offset;
-      const int j_in = j_cell + in_offset;
-      const int k_in = k_cell + in_offset;
-      const int idx_in = IDX321( i_in, j_in, k_in, NVar_In, NVar_In );
+   return sigma_adv;
 
-//    neighbor indices for central difference
-      const int idx_ip1 = IDX321( i_in+1, j_in,   k_in,   NVar_In, NVar_In );
-      const int idx_im1 = IDX321( i_in-1, j_in,   k_in,   NVar_In, NVar_In );
-      const int idx_jp1 = IDX321( i_in,   j_in+1, k_in,   NVar_In, NVar_In );
-      const int idx_jm1 = IDX321( i_in,   j_in-1, k_in,   NVar_In, NVar_In );
-      const int idx_kp1 = IDX321( i_in,   j_in,   k_in+1, NVar_In, NVar_In );
-      const int idx_km1 = IDX321( i_in,   j_in,   k_in-1, NVar_In, NVar_In );
-
-//    B field index
-      const int idx_B = IDX321( i_in, j_in, k_in, NVar_B, NVar_B );
-
-//    compute grad(Pc) using central differences
-//    Pc = Ec / 3, so grad(Pc) = (1/3) * grad(Ec)
-      real grad_pc[3];
-      grad_pc[0] = ( g_Output[CR_E][idx_ip1] - g_Output[CR_E][idx_im1] ) / (real)3.0 * _2dh;
-      grad_pc[1] = ( g_Output[CR_E][idx_jp1] - g_Output[CR_E][idx_jm1] ) / (real)3.0 * _2dh;
-      grad_pc[2] = ( g_Output[CR_E][idx_kp1] - g_Output[CR_E][idx_km1] ) / (real)3.0 * _2dh;
-
-//    get cell-centered values
-      const real Ec  = g_Output[CR_E ][idx_in];
-      const real rho = g_Output[DENS][idx_in];
-      const real Bx  = g_CC_B[0][idx_B];
-      const real By  = g_CC_B[1][idx_B];
-      const real Bz  = g_CC_B[2][idx_B];
-
-//    compute new sigma_adv
-      real sigma_adv;
-      real v_adv[3];
-      CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, vmax, sigma_adv, v_adv, MicroPhy );
-
-      g_Output[ADV_SIGMA][idx_out] = sigma_adv;
-
-   } // CGPU_LOOP
-
-} // FUNCTION : CR_UpdateOpacity
+} // FUNCTION : CR_ComputeOpacity
 
 
 
@@ -480,17 +445,16 @@ static void CR_ComputeHLLEFlux( const real Ec_L, const real Ec_R,
 // Description : Compute the half-step CR two-moment HLLE fluxes
 //
 // Note        : 1. Donor-cell reconstruction, since Athena++ forces it at VL2 stage 1
-//               2. vdiff is evaluated at cell centers with the stored ADV_SIGMA
+//               2. vdiff is evaluated at cell centers
 //               3. Overwrites g_Flux_Half[CR_*] computed by Hydro_RiemannPredict_Flux()
-//                  and zeroes g_Flux_Half[ADV_SIGMA] (recomputed each step, never advected)
 //
 // Parameter   : g_ConVar    : Array storing the input cell-centered conserved variables
-//               g_Flux_Half : Array storing the face-centered fluxes (CR_* and ADV_SIGMA slots are overwritten)
+//               g_Flux_Half : Array storing the face-centered fluxes (CR_* slots are overwritten)
 //               g_CC_B      : Array storing the input cell-centered B field
 //               dh          : Cell size
 //               MicroPhy    : Microphysics object
 //
-// Return      : g_Flux_Half[CR_*/ADV_SIGMA]
+// Return      : g_Flux_Half[CR_*]
 //
 // Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
@@ -501,7 +465,10 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
                                 const real dh, const MicroPhy_t *MicroPhy )
 {
    const int  didx_cvar[3] = { 1, FLU_NXT, SQR(FLU_NXT) };
-   const int  flux_offset  = 1;  // skip the extra transverse fluxes used only by the CT electric field
+// skip the outermost fluxes
+// --> transverse: used only by the CT electric field
+//     normal    : CR_ComputeOpacity() would be out of bounds
+   const int  flux_offset  = 1;
 
    for (int d=0; d<3; d++)
    {
@@ -510,16 +477,16 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 
       switch ( d )
       {
-         case 0 : size_i   = N_HF_FLUX-1;              size_j   = N_HF_FLUX-2*flux_offset;  size_k      = N_HF_FLUX-2*flux_offset;
-                  i_offset = 0;                        j_offset = flux_offset;              k_offset    = flux_offset;
+         case 0 : size_i   = N_HF_FLUX-3;              size_j   = N_HF_FLUX-2*flux_offset;  size_k      = N_HF_FLUX-2*flux_offset;
+                  i_offset = flux_offset;              j_offset = flux_offset;              k_offset    = flux_offset;
                   break;
 
-         case 1 : size_i   = N_HF_FLUX-2*flux_offset;  size_j   = N_HF_FLUX-1;              size_k      = N_HF_FLUX-2*flux_offset;
-                  i_offset = flux_offset;              j_offset = 0;                        k_offset    = flux_offset;
+         case 1 : size_i   = N_HF_FLUX-2*flux_offset;  size_j   = N_HF_FLUX-3;              size_k      = N_HF_FLUX-2*flux_offset;
+                  i_offset = flux_offset;              j_offset = flux_offset;              k_offset    = flux_offset;
                   break;
 
-         case 2 : size_i   = N_HF_FLUX-2*flux_offset;  size_j   = N_HF_FLUX-2*flux_offset;  size_k      = N_HF_FLUX-1;
-                  i_offset = flux_offset;              j_offset = flux_offset;              k_offset    = 0;
+         case 2 : size_i   = N_HF_FLUX-2*flux_offset;  size_j   = N_HF_FLUX-2*flux_offset;  size_k      = N_HF_FLUX-3;
+                  i_offset = flux_offset;              j_offset = flux_offset;              k_offset    = flux_offset;
                   break;
       } // switch ( d )
 
@@ -565,9 +532,9 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
          const real By_R = g_CC_B[1][idx_R];
          const real Bz_R = g_CC_B[2][idx_R];
 
-//       3-2. get sigma_adv (set by CR_UpdateOpacity())
-         const real sigma_adv_L = g_ConVar[ADV_SIGMA][idx_L];
-         const real sigma_adv_R = g_ConVar[ADV_SIGMA][idx_R];
+//       3-2. compute sigma_adv
+         const real sigma_adv_L = CR_ComputeOpacity( g_ConVar, g_CC_B, idx_L, FLU_NXT, dh, MicroPhy );
+         const real sigma_adv_R = CR_ComputeOpacity( g_ConVar, g_CC_B, idx_R, FLU_NXT, dh, MicroPhy );
 
 //       3-3. compute vdiff for the left/right cells
          const real vmax = MicroPhy->CR_vmax;  // Should be optimized
@@ -585,9 +552,6 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
          g_Flux_Half[d][CR_F2][idx_flux] = flux_F[1];
          g_Flux_Half[d][CR_F3][idx_flux] = flux_F[2];
 
-//       6. zero the ADV_SIGMA flux so ADV_SIGMA is not advected
-         g_Flux_Half[d][ADV_SIGMA][idx_flux] = (real)0.0;
-
       } // CGPU_LOOP( idx, size_i*size_j*size_k )
    } // for (int d=0; d<3; d++)
 
@@ -604,18 +568,17 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 // Note        : 1. Fluxes are computed from reconstructed left/right states
 //               2. vdiff is computed from cell-centered g_PriVar_Half
 //               3. Overwrites g_FC_Flux[CR_*] computed by Hydro_ComputeFlux()
-//                  and zeroes g_FC_Flux[ADV_SIGMA] (recomputed each step, never advected)
 //
 // Parameter   : g_FC_Var      : Array storing the input reconstructed face-centered conserved variables
 //               g_PriVar_Half : Array storing the input cell-centered half-step variables
-//               g_FC_Flux     : Array storing the full-step fluxes (CR_* and ADV_SIGMA slots are overwritten)
+//               g_FC_Flux     : Array storing the full-step fluxes (CR_* slots are overwritten)
 //               NFlux         : Stride for accessing g_FC_Flux[]
 //               NSkip_N       : Number of fluxes to skip at the beginning and end in the normal direction
 //               NSkip_T       : Number of fluxes to skip at the beginning and end in the transverse direction
 //               dh            : Cell size
 //               MicroPhy      : Microphysics object
 //
-// Return      : g_FC_Flux[CR_*/ADV_SIGMA]
+// Return      : g_FC_Flux[CR_*]
 //
 // Reference   : Athena++ src/cr/integrators/cr_transport.cpp, cr_flux.cpp
 //-------------------------------------------------------------------------------------------------------
@@ -705,9 +668,9 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
          const real rho_cc_L = g_PriVar_Half[DENS][idx_pvar_L];
          const real rho_cc_R = g_PriVar_Half[DENS][idx_pvar_R];
 
-//       3-2. get sigma_adv (set by CR_UpdateOpacity() after the half-step source)
-         const real sigma_adv_L = g_PriVar_Half[ADV_SIGMA][idx_pvar_L];
-         const real sigma_adv_R = g_PriVar_Half[ADV_SIGMA][idx_pvar_R];
+//       3-2. compute sigma_adv
+         const real sigma_adv_L = CR_ComputeOpacity( g_PriVar_Half, g_PriVar_Half+MAG_OFFSET, idx_pvar_L, N_HF_VAR, dh, MicroPhy );
+         const real sigma_adv_R = CR_ComputeOpacity( g_PriVar_Half, g_PriVar_Half+MAG_OFFSET, idx_pvar_R, N_HF_VAR, dh, MicroPhy );
 
 //       3-3. compute vdiff for the left/right cells
          const real vmax = MicroPhy->CR_vmax;  // Should be optimized
@@ -724,9 +687,6 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
          g_FC_Flux[d][CR_F1][idx_flux] = flux_F[0];
          g_FC_Flux[d][CR_F2][idx_flux] = flux_F[1];
          g_FC_Flux[d][CR_F3][idx_flux] = flux_F[2];
-
-//       6. zero the ADV_SIGMA flux so ADV_SIGMA is not advected
-         g_FC_Flux[d][ADV_SIGMA][idx_flux] = (real)0.0;
 
       } // CGPU_LOOP( idx, idx_flux_e[0]*idx_flux_e[1]*idx_flux_e[2] )
    } // for (int d=0; d<3; d++)

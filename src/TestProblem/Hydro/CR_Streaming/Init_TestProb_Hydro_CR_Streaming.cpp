@@ -266,7 +266,6 @@ static double CR_Bottleneck_Dens( const double x )
 //                   --> It will be calculated automatically
 //                4. For MHD, do NOT add magnetic energy (i.e., 0.5*B^2) to fluid[ENGY] here
 //                   --> It will be added automatically later
-//                5. ADV_SIGMA is overwritten by CR_UpdateOpacity() before use
 //
 // Parameter   :  fluid    : Fluid field to be initialized
 //                x/y/z    : Physical coordinates
@@ -457,9 +456,6 @@ void SetGridIC( real fluid[], const double x, const double y, const double z, co
    fluid[CR_F1] = cr_F1;
    fluid[CR_F2] = 0.0;
    fluid[CR_F3] = 0.0;
-
-// streaming opacity (see Note 5)
-   fluid[ADV_SIGMA] = CR_MAX_OPACITY;
 
 // gas fields
    fluid[DENS] = Dens;
