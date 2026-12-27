@@ -746,14 +746,12 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 //               3. Applies the gas back-reaction when CR_source is on
 //               4. The ec_source term uses grad(Pc) from g_Flux_Half, velocity from t^n g_ConVar_In
 //                  (= Athena++ stage-1 pre-stage w) just to match Athena++
-//               5. Rotation uses the t^n B_n[], not the half-step OneCell[MAG_OFFSET+*]
-//                  (= Athena++ stage-1 b_angle) just to match Athena++
-//               6. sigma_adv and v_adv use grad(Pc) from g_Flux_Half, and Ec, rho, and B at t^n
+//               5. Rotation uses the half-step B in OneCell[MAG_OFFSET+*]
+//               6. sigma_adv and v_adv use grad(Pc) from g_Flux_Half, Ec and rho at t^n, and B at the half step
 //
 // Parameter   : OneCell     : Single-cell fluid array to update
 //               g_ConVar_In : Array storing the input cell-centered conserved variables
 //               g_Flux_Half : Array storing the input face-centered fluxes
-//               B_n         : t^n cell-centered B field [3] (see Note 5)
 //               idx_in      : Index for accessing g_ConVar_In[]
 //               idx_flux    : Index for accessing g_Flux_Half[]
 //               didx_flux   : Index increment of g_Flux_Half[]
@@ -769,7 +767,6 @@ GPU_DEVICE
 void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
                             const real g_ConVar_In[][ CUBE(FLU_NXT) ],
                             const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                            const real B_n[],
                             const int idx_in, const int idx_flux, const int didx_flux[3],
                             const real dt, const real dh, const MicroPhy_t *MicroPhy )
 {
@@ -796,10 +793,10 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
    real v2 = OneCell[MOMY] / rho;
    real v3 = OneCell[MOMZ] / rho;
 
-// 3. get the t^n B field (see Note 5)
-   const real Bx = B_n[MAGX];
-   const real By = B_n[MAGY];
-   const real Bz = B_n[MAGZ];
+// 3. get the half-step B field (see Note 5)
+   const real Bx = OneCell[MAG_OFFSET+MAGX];
+   const real By = OneCell[MAG_OFFSET+MAGY];
+   const real Bz = OneCell[MAG_OFFSET+MAGZ];
 
 // 4. compute B-field angles for rotation
    real sint, cost, sinp, cosp;
