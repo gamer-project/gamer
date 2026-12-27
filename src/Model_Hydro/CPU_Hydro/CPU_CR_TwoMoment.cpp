@@ -1046,11 +1046,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
    if ( CR_Ec_source )   new_ec += dt_source * ec_source;  // TODO: Wrap this step in if ( CR_Ec_source )
 #  endif
 
-// 12. revert CR energy if negative
-   if ( new_ec < TINY_NUMBER )
-      new_ec = ec_old;
-
-// 13. back-reaction to gas momentum and energy
+// 12. back-reaction to gas momentum and energy
    if ( CR_source ) {
 //    momentum change = -(new_Fc - old_Fc) / vmax
       OneCell[MOMX] += -( newfr1 - fc1_old ) * invlim;
@@ -1064,6 +1060,11 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
          new_eg = OneCell[ENGY];
       OneCell[ENGY] = new_eg;
    }
+
+// 13. revert CR energy if negative
+//     --> must be after the back-reaction, or the gas gains momentum but no energy
+   if ( new_ec < TINY_NUMBER )
+      new_ec = ec_old;
 
 // 14. update CR fields
    OneCell[CR_E ] = new_ec;
@@ -1285,11 +1286,7 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
       if ( CR_Ec_source )   new_ec += dt * ec_source;  // TODO: Wrap this step in if ( CR_Ec_source )
 #     endif
 
-//    12. revert CR energy if negative
-      if ( new_ec < TINY_NUMBER )
-         new_ec = ec_old;
-
-//    13. back-reaction to gas momentum and energy
+//    12. back-reaction to gas momentum and energy
       if ( CR_source ) {
 //       momentum change = -(new_Fc - old_Fc) / vmax
          g_Output[MOMX][idx_out] += -( newfr1 - fc1_old ) * invlim;
@@ -1303,6 +1300,11 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
             new_eg = g_Output[ENGY][idx_out];
          g_Output[ENGY][idx_out] = new_eg;
       }
+
+//    13. revert CR energy if negative
+//        --> must be after the back-reaction, or the gas gains momentum but no energy
+      if ( new_ec < TINY_NUMBER )
+         new_ec = ec_old;
 
 //    14. update CR fields
       g_Output[CR_E ][idx_out] = new_ec;
