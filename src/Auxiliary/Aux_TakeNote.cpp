@@ -1276,6 +1276,26 @@ void Aux_TakeNote()
 #     endif // #ifdef COSMIC_RAY
 
 
+//    record the parameters of two-moment cosmic-ray transport
+#     ifdef CR_TWOMOMENT
+      fprintf( Note, "Parameters of Two-moment Cosmic-ray Transport\n" );
+      fprintf( Note, "***********************************************************************************\n" );
+      fprintf( Note, "CR_SOURCE                      % d\n",      CR_SOURCE               );
+      fprintf( Note, "CR_STREAM                      % d\n",      CR_STREAM               );
+      fprintf( Note, "CR_EC_SOURCE                   % d\n",      CR_EC_SOURCE            );
+      fprintf( Note, "CR_VMAX                        % 14.7e\n",  CR_VMAX                 );
+      fprintf( Note, "CR_SIGMA                       % 14.7e\n",  CR_SIGMA                );
+      fprintf( Note, "CR_SIGMA_PERP                  % 14.7e\n",  CR_SIGMA_PERP           );
+      fprintf( Note, "CR_MAX_OPACITY                 % 14.7e\n",  CR_MAX_OPACITY          );
+      fprintf( Note, "CR_TAU_ASYM_LIM                % 14.7e\n",  CR_TAU_ASYM_LIM         );
+      fprintf( Note, "CR_TAUFACT                     % 14.7e\n",  CR_TAUFACT              );
+      fprintf( Note, "CR_VEL_FLX_FLAG                % d\n",      CR_VEL_FLX_FLAG         );
+      fprintf( Note, "CR_CFL                         % 14.7e\n",  CR_CFL                  );
+      fprintf( Note, "***********************************************************************************\n" );
+      fprintf( Note, "\n\n");
+#     endif // #ifdef CR_TWOMOMENT
+
+
 //    record the parameters of Fluid solver in different models
       fprintf( Note, "Parameters of Fluid Solver (in different models)\n" );
       fprintf( Note, "***********************************************************************************\n" );

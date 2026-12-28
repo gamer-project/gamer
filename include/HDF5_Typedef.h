@@ -72,6 +72,7 @@ struct KeyInfo_t
    int    Magnetohydrodynamics;
    int    SRHydrodynamics;
    int    CosmicRay;
+   int    CR_TwoMoment;
 #  endif
 
    long   Step;
@@ -174,6 +175,7 @@ struct Makefile_t
    int Magnetohydrodynamics;
    int SRHydrodynamics;
    int CosmicRay;
+   int CR_TwoMoment;
    int EoS;
    int BarotropicEoS;
    int ExactCooling;
@@ -773,6 +775,19 @@ struct InputPara_t
    double CR_Diffusion_ParaCoeff;
    double CR_Diffusion_PerpCoeff;
    double CR_Diffusion_MinB;
+#  endif
+#  ifdef CR_TWOMOMENT
+   int    CR_Source;
+   int    CR_Stream;
+   int    CR_EcSource;
+   double CR_Vmax;
+   double CR_Sigma;
+   double CR_SigmaPerp;
+   double CR_MaxOpacity;
+   double CR_TauAsymLim;
+   double CR_TauFact;
+   int    CR_VelFlxFlag;
+   double CR_CFL;
 #  endif
 
 // initialization

@@ -90,6 +90,9 @@ void Validate()
    Aux_Error( ERROR_INFO, "CR_DIFFUSION must be disabled !!\n" );
 #  endif
 
+   if ( OPT__FLAG_USER  &&  OPT__FLAG_USER_NUM != 2 )
+      Aux_Error( ERROR_INFO, "OPT__FLAG_USER_NUM (%d) != 2 when enabling OPT__FLAG_USER !!\n", OPT__FLAG_USER_NUM );
+
 
 // warnings
 
@@ -101,6 +104,55 @@ void Validate()
 
 
 #if ( MODEL == HYDRO  &&  defined CR_TWOMOMENT )
+//-------------------------------------------------------------------------------------------------------
+// Function    :  LoadInputTestProb
+// Description :  Read problem-specific runtime parameters from Input__TestProb and store them in HDF5 snapshots (Data_*)
+//
+// Note        :  1. Invoked by SetParameter() to read parameters
+//                2. Invoked by Output_DumpData_Total_HDF5() using the function pointer Output_HDF5_InputTest_Ptr to store parameters
+//                3. If there is no problem-specific runtime parameter to load, add at least one parameter
+//                   to prevent an empty structure in HDF5_Output_t
+//                   --> Example:
+//                       LOAD_PARA( load_mode, "TestProb_ID", &TESTPROB_ID, TESTPROB_ID, TESTPROB_ID, TESTPROB_ID );
+//
+// Parameter   :  load_mode      : Mode for loading parameters
+//                                 --> LOAD_READPARA    : Read parameters from Input__TestProb
+//                                     LOAD_HDF5_OUTPUT : Store parameters in HDF5 snapshots
+//                ReadPara       : Data structure for reading parameters (used with LOAD_READPARA)
+//                HDF5_InputTest : Data structure for storing parameters in HDF5 snapshots (used with LOAD_HDF5_OUTPUT)
+//
+// Return      :  None
+//-------------------------------------------------------------------------------------------------------
+void LoadInputTestProb( const LoadParaMode_t load_mode, ReadPara_t *ReadPara, HDF5_Output_t *HDF5_InputTest )
+{
+
+#  ifndef SUPPORT_HDF5
+   if ( load_mode == LOAD_HDF5_OUTPUT )   Aux_Error( ERROR_INFO, "please turn on SUPPORT_HDF5 in the Makefile for load_mode == LOAD_HDF5_OUTPUT !!\n" );
+#  endif
+
+   if ( load_mode == LOAD_READPARA     &&  ReadPara       == NULL )   Aux_Error( ERROR_INFO, "load_mode == LOAD_READPARA and ReadPara == NULL !!\n" );
+   if ( load_mode == LOAD_HDF5_OUTPUT  &&  HDF5_InputTest == NULL )   Aux_Error( ERROR_INFO, "load_mode == LOAD_HDF5_OUTPUT and HDF5_InputTest == NULL !!\n" );
+
+// add parameters in the following format:
+// --> note that VARIABLE, DEFAULT, MIN, and MAX must have the same data type
+// --> some handy constants (e.g., NoMin_int, Eps_float, ...) are defined in "include/ReadPara.h"
+// --> LOAD_PARA() is defined in "include/TestProb.h"
+// *****************************************************************************************************************************
+// LOAD_PARA( load_mode, "KEY_IN_THE_FILE",            &VARIABLE,                   DEFAULT,     MIN,              MAX               );
+// *****************************************************************************************************************************
+   LOAD_PARA( load_mode, "CR_Streaming_Test",          &CR_Streaming_Test,          0,           0,                11                );
+   LOAD_PARA( load_mode, "CR_Streaming_Dir",           &CR_Streaming_Dir,           0,           0,                3                 );
+   LOAD_PARA( load_mode, "CR_Streaming_FlowV",         &CR_Streaming_FlowV,         0.0,         NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_Ec0",           &CR_Streaming_Ec0,           1.0,         Eps_double,       NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_FcInit",        &CR_Streaming_FcInit,        1,           0,                1                 );
+   LOAD_PARA( load_mode, "CR_Streaming_GradOutflowBC", &CR_Streaming_GradOutflowBC, 0,           0,                1                 );
+   LOAD_PARA( load_mode, "CR_Streaming_B_theta",       &CR_Streaming_B_theta,       90.0,        NoMin_double,     NoMax_double      );
+   LOAD_PARA( load_mode, "CR_Streaming_B_phi",         &CR_Streaming_B_phi,         0.0,         NoMin_double,     NoMax_double      );
+
+} // FUNCTION : LoadInputTestProb
+
+
+
 //-------------------------------------------------------------------------------------------------------
 // Function    :  SetParameter
 // Description :  Load and set the problem-specific runtime parameters
@@ -124,23 +176,11 @@ void SetParameter()
 
 
 // (1) load the problem-specific runtime parameters
+// (1-1) read parameters from Input__TestProb
    const char FileName[] = "Input__TestProb";
    ReadPara_t *ReadPara  = new ReadPara_t;
 
-// (1-1) add parameters in the following format:
-// --> note that VARIABLE, DEFAULT, MIN, and MAX must have the same data type
-// --> some handy constants (e.g., Useless_bool, Eps_double, NoMin_int, ...) are defined in "include/ReadPara.h"
-// *****************************************************************************************************************************
-// ReadPara->Add( "KEY_IN_THE_FILE",            &VARIABLE,                   DEFAULT,     MIN,              MAX               );
-// *****************************************************************************************************************************
-   ReadPara->Add( "CR_Streaming_Test",          &CR_Streaming_Test,          0,           0,                11                );
-   ReadPara->Add( "CR_Streaming_Dir",           &CR_Streaming_Dir,           0,           0,                3                 );
-   ReadPara->Add( "CR_Streaming_FlowV",         &CR_Streaming_FlowV,         0.0,         NoMin_double,     NoMax_double      );
-   ReadPara->Add( "CR_Streaming_Ec0",           &CR_Streaming_Ec0,           1.0,         Eps_double,       NoMax_double      );
-   ReadPara->Add( "CR_Streaming_FcInit",        &CR_Streaming_FcInit,        1,           0,                1                 );
-   ReadPara->Add( "CR_Streaming_GradOutflowBC", &CR_Streaming_GradOutflowBC, 0,           0,                1                 );
-   ReadPara->Add( "CR_Streaming_B_theta",       &CR_Streaming_B_theta,       90.0,        NoMin_double,     NoMax_double      );
-   ReadPara->Add( "CR_Streaming_B_phi",         &CR_Streaming_B_phi,         0.0,         NoMin_double,     NoMax_double      );
+   LoadInputTestProb( LOAD_READPARA, ReadPara, NULL );
 
    ReadPara->Read( FileName );
 
@@ -154,8 +194,35 @@ void SetParameter()
       Aux_Error( ERROR_INFO, "CR_Streaming_B_theta/B_phi are only supported for CR_Streaming_Test = %d (3D blast) !!\n",
                  CR_TEST_BLAST_3D );
 
-// TODO: Reject CR_Streaming_Dir = 3 except for CR_TEST_CLASSIC_SOUNDWAVE (SetGridIC() reads amr->BoxCenter[3])
-// TODO: Reject CR_Streaming_GradOutflowBC with CR_TEST_BOTTLENECK_1D/PAPER_SHOCK (overrides their BC_User_Ptr)
+   if ( CR_Streaming_Dir == 3  &&  CR_Streaming_Test != CR_TEST_CLASSIC_SOUNDWAVE )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Dir = 3 is only supported for CR_Streaming_Test = %d (sound wave) !!\n",
+                 CR_TEST_CLASSIC_SOUNDWAVE );
+
+   if ( CR_Streaming_Dir != 0  &&  CR_Streaming_Test != CR_TEST_TRIANGULAR_1D  &&
+        CR_Streaming_Test != CR_TEST_GAUSSIAN_1D  &&  CR_Streaming_Test != CR_TEST_CLASSIC_SOUNDWAVE )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Dir (%d) must be 0 for CR_Streaming_Test = %d !!\n",
+                 CR_Streaming_Dir, CR_Streaming_Test );
+
+   if ( CR_Streaming_GradOutflowBC  &&
+        ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  ||  CR_Streaming_Test == CR_TEST_PAPER_SHOCK ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_GradOutflowBC is not supported for CR_Streaming_Test = %d !!\n",
+                 CR_Streaming_Test );
+
+   if ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  &&
+        ( OPT__BC_FLU[0] != BC_FLU_USER  ||  OPT__BC_FLU[1] == BC_FLU_USER ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Test = %d must set OPT__BC_FLU_XM = %d and OPT__BC_FLU_XP != %d !!\n",
+                 CR_Streaming_Test, BC_FLU_USER, BC_FLU_USER );
+
+   if ( CR_Streaming_Test == CR_TEST_PAPER_SHOCK  &&
+        ( OPT__BC_FLU[0] != BC_FLU_USER  ||  OPT__BC_FLU[1] != BC_FLU_USER ) )
+      Aux_Error( ERROR_INFO, "CR_Streaming_Test = %d must set OPT__BC_FLU_XM/XP = %d !!\n",
+                 CR_Streaming_Test, BC_FLU_USER );
+
+// BottleneckBC() and GradOutflowBC() only support the x faces
+   if ( CR_Streaming_Test == CR_TEST_BOTTLENECK_1D  ||  CR_Streaming_GradOutflowBC )
+      for (int f=2; f<6; f++)
+         if ( OPT__BC_FLU[f] == BC_FLU_USER )
+            Aux_Error( ERROR_INFO, "OPT__BC_FLU[%d] = %d is only supported on the x faces !!\n", f, BC_FLU_USER );
 
 
 // (2) set the problem-specific derived parameters
@@ -753,6 +820,9 @@ void Init_TestProb_Hydro_CR_Streaming()
    Init_Function_User_Ptr            = SetGridIC;
 #  ifdef MHD
    Init_Function_BField_User_Ptr     = SetBFieldIC;
+#  endif
+#  ifdef SUPPORT_HDF5
+   Output_HDF5_InputTest_Ptr         = LoadInputTestProb;
 #  endif
 
 // spherical-shell refinement (see Flag_CR_Streaming())
