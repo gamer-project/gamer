@@ -166,11 +166,11 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
                             const real g_ConVar_In[][ CUBE(FLU_NXT) ],
                             const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
                             const int idx_in, const int idx_flux, const int didx_flux[3],
-                            const real dt, const real dh, const MicroPhy_t *MicroPhy );
+                            const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy );
 void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                       real g_Output[][ CUBE(PS2) ],
                                 const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                const real dt, const real dh, const MicroPhy_t *MicroPhy );
+                                const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy );
 #endif // #ifdef CR_TWOMOMENT
 
 #endif // #ifdef __CUDACC__ ... else ...
@@ -613,7 +613,7 @@ void CPU_FluidSolver_MHM(
 //          add the two-moment cosmic-ray source term
 #           ifdef CR_TWOMOMENT
             CR_TwoMomentSource_FullStep( g_PriVar_Half_1PG, g_Flu_Array_Out[P], g_FC_Flux_1PG,
-                                         dt, dh, &MicroPhy );
+                                         dt, dh, MinDens, &MicroPhy );
 #           endif
 
 
@@ -950,7 +950,7 @@ void Hydro_RiemannPredict( const real g_ConVar_In[][ CUBE(FLU_NXT) ],
 #     ifdef CR_TWOMOMENT
 //    add the two-moment cosmic-ray source term
       CR_TwoMomentSource_HalfStep( out_con, g_ConVar_In, g_Flux_Half, idx_in,
-                                   idx_flux, didx_flux, dt, dh, MicroPhy );
+                                   idx_flux, didx_flux, dt, dh, MinDens, MicroPhy );
 #     endif
 
 //    apply density and internal energy floors

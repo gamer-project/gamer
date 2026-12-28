@@ -701,7 +701,7 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 //               2. Gas rho/momentum are taken from the post-flux OneCell[]
 //               3. Applies the gas back-reaction when CR_source is on
 //               4. The ec_source term uses grad(Pc) from g_Flux_Half, velocity from t^n g_ConVar_In
-//                  (= Athena++ stage-1 pre-stage w) just to match Athena++
+//                  (= Athena++ stage-1 pre-stage w)
 //               5. Rotation uses the half-step B in OneCell[MAG_OFFSET+*]
 //               6. sigma_adv and v_adv use grad(Pc) from g_Flux_Half, Ec and rho at t^n, and B at the half step
 //
@@ -713,6 +713,7 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
 //               didx_flux   : Index increment of g_Flux_Half[]
 //               dt          : Full time step
 //               dh          : Cell size
+//               MinDens     : Density floor
 //               MicroPhy    : Microphysics object
 //
 // Return      : OneCell[] (modified CR and gas fields)
@@ -724,7 +725,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
                             const real g_ConVar_In[][ CUBE(FLU_NXT) ],
                             const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
                             const int idx_in, const int idx_flux, const int didx_flux[3],
-                            const real dt, const real dh, const MicroPhy_t *MicroPhy )
+                            const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
 {
 // CR parameters
    const real vmax   = MicroPhy->CR_vmax;
@@ -744,7 +745,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 
 // 2. get gas density and velocity
 //    --> floor rho here since the density floor is applied after this function
-   const real rho = FMAX( OneCell[DENS], TINY_NUMBER );
+   const real rho = FMAX( OneCell[DENS], MinDens );
    real v1 = OneCell[MOMX] / rho;
    real v2 = OneCell[MOMY] / rho;
    real v3 = OneCell[MOMZ] / rho;
@@ -925,7 +926,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 //               2. Gas rho/momentum are taken from the post-flux g_Flu_Array_Out[]
 //               3. Applies the gas back-reaction when CR_source is on
 //               4. The ec_source term uses grad(Pc) from g_Flux, velocity from half-step g_PriVar_Half
-//                  (= Athena++ stage-2 pre-stage w) just to match Athena++
+//                  (= Athena++ stage-2 pre-stage w)
 //               5. Rotation uses the half-step B in g_PriVar_Half[MAG_OFFSET+*]
 //                  (= Athena++ stage-2 b_angle)
 //               6. sigma_adv and v_adv use grad(Pc) from g_Flux, and Ec, rho, and B at the half step
@@ -935,6 +936,7 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 //               g_Flux        : Array storing the input face-centered fluxes
 //               dt            : Full time step
 //               dh            : Cell size
+//               MinDens       : Density floor
 //               MicroPhy      : Microphysics object
 //
 // Return      : g_Output[] (modified CR and gas fields)
@@ -945,7 +947,7 @@ GPU_DEVICE
 void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                       real g_Output[][ CUBE(PS2) ],
                                 const real g_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                const real dt, const real dh, const MicroPhy_t *MicroPhy )
+                                const real dt, const real dh, const real MinDens, const MicroPhy_t *MicroPhy )
 {
    const int  didx_flux[3] = { 1, N_FL_FLUX, SQR(N_FL_FLUX) };
 
@@ -975,14 +977,14 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
 
 //    1. get the CR state
 //       --> CR_E is already floored by Hydro_FullStepUpdate(); FMAX is only a safeguard
-      real ec  = FMAX( g_Output[CR_E ][idx_out], TINY_NUMBER );  // Should we use MIN_DENS instead?
+      real ec  = FMAX( g_Output[CR_E ][idx_out], TINY_NUMBER );
       real fc1 = g_Output[CR_F1][idx_out];
       real fc2 = g_Output[CR_F2][idx_out];
       real fc3 = g_Output[CR_F3][idx_out];
 
 //    2. get gas density and velocity
 //       --> floor rho here since Hydro_FullStepUpdate() does not floor it (deferred to Flu_Close())
-      const real rho = FMAX( g_Output[DENS][idx_out], TINY_NUMBER );
+      const real rho = FMAX( g_Output[DENS][idx_out], MinDens );
       real v1 = g_Output[MOMX][idx_out] / rho;
       real v2 = g_Output[MOMY][idx_out] / rho;
       real v3 = g_Output[MOMZ][idx_out] / rho;
