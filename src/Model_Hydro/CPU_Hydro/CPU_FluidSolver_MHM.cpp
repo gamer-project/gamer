@@ -161,8 +161,7 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_VAR) ],
                                  const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                        real g_FC_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                 const int NFlux, const int NSkip_N, const int NSkip_T,
-                                 const real dh, const MicroPhy_t *MicroPhy );
+                                 const int NFlux, const real dh, const MicroPhy_t *MicroPhy );
 void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
                             const real g_ConVar_In[][ CUBE(FLU_NXT) ],
                             const real g_Flux_Half[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
@@ -572,7 +571,7 @@ void CPU_FluidSolver_MHM(
 
 #           ifdef CR_TWOMOMENT
             CR_TwoMomentFlux_FullStep( g_FC_Var_1PG, g_PriVar_Half_1PG, g_FC_Flux_1PG,
-                                       N_FL_FLUX, NSkip_N, NSkip_T, dh, &MicroPhy );
+                                       N_FL_FLUX, dh, &MicroPhy );
 #           ifdef __CUDACC__
             __syncthreads();
 #           endif

@@ -261,13 +261,14 @@ double Mis_GetTimeStep( const int lv, const double dTime_SyncFaLv, const double 
 #  endif
 
 
-// 1.12 CRITERION TWELVE : cosmic ray streaming reduced speed of light (MIGHT BE REDUNDANT WITH CRITERION ONE??)
+// 1.12 CRITERION TWELVE : reduced speed of light of the two-moment cosmic rays
 // =============================================================================================================
-// --> always >= the CR criterion CR_CFL*dh/max(|v|+c_fast, CR_VMAX) in CRITERION ONE (see CPU_dtSolver_HydroCFL.cpp)
-// --> not required for OPT__FREEZE_FLUID either since it also freezes CRs (dt = 0 in InvokeSolver.cpp)
 #  ifdef CR_TWOMOMENT
-   dTime[NdTime] = dTime_dt * MicroPhy.CR_cfl * amr->dh[lv] / MicroPhy.CR_vmax;
+   dTime[NdTime] = dTime_dt * CR_CFL * amr->dh[lv] / CR_VMAX;
    sprintf( dTime_Name[NdTime++], "%s", "CR_Stream" );
+
+// when fluid is frozen, disable this criterion by resetting it to a huge value
+   if ( OPT__FREEZE_FLUID )   dTime[NdTime-1] = HUGE_NUMBER;
 #  endif
 
 

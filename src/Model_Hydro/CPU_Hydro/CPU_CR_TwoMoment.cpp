@@ -135,7 +135,6 @@ static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
 //               rho         : gas density
 //               Bx, By, Bz  : magnetic field components
 //               grad_pc[3]  : gradient of CR pressure
-//               vmax        : effective speed of light
 //               sigma_adv   : output streaming opacity
 //               v_adv[3]    : output streaming velocity components
 //               MicroPhy    : Microphysics object
@@ -145,10 +144,10 @@ static void CR_ComputeBFieldAngles( const real Bx, const real By, const real Bz,
 GPU_DEVICE
 static void CR_UpdateStreaming_OneCell( const real Ec, const real rho,
                               const real Bx, const real By, const real Bz,
-                              const real grad_pc[3], const real vmax,
+                              const real grad_pc[3],
                               real &sigma_adv, real v_adv[3], const MicroPhy_t *MicroPhy )
 {
-   const real invlim = (real)1.0 / vmax;
+   const real invlim = (real)1.0 / MicroPhy->CR_vmax;
    const real bsq  = SQR(Bx) + SQR(By) + SQR(Bz);
    const real btot = SQRT( bsq );
    const real inv_sqrt_rho = (real)1.0 / SQRT( rho );
@@ -213,7 +212,6 @@ static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
 // opacity is not used without streaming
    if ( !MicroPhy->CR_stream )   return MicroPhy->CR_max_opacity;
 
-   const real vmax   = MicroPhy->CR_vmax;
    const real _2dh   = (real)0.5 / dh;
    const int  didx_j = NVar;
    const int  didx_k = SQR( NVar );
@@ -235,7 +233,7 @@ static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
 // compute sigma_adv
    real sigma_adv;
    real v_adv[3];
-   CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, vmax, sigma_adv, v_adv, MicroPhy );
+   CR_UpdateStreaming_OneCell( Ec, rho, Bx, By, Bz, grad_pc, sigma_adv, v_adv, MicroPhy );
 
    return sigma_adv;
 
@@ -253,7 +251,6 @@ static real CR_ComputeOpacity( const real g_Var[][ CUBE(FLU_NXT) ],
 //               Bx, By, Bz  : cell-centered magnetic field components
 //               Ec          : CR energy density
 //               rho         : gas density
-//               vmax        : effective speed of light
 //               dh          : cell size
 //               fdir        : flux direction (0/1/2 = x/y/z)
 //               MicroPhy    : Microphysics object
@@ -266,10 +263,11 @@ GPU_DEVICE
 static real CR_ComputeVdiff( const real sigma_adv,
                              const real Bx, const real By, const real Bz,
                              const real Ec, const real rho,
-                             const real vmax, const real dh, const int fdir,
+                             const real dh, const int fdir,
                              const MicroPhy_t *MicroPhy )
 {
    const real edd = (real)1.0 / (real)3.0;
+   const real vmax = MicroPhy->CR_vmax;
    const real sigma_adv_perp = MicroPhy->CR_max_opacity;
    const real sigma_diff = MicroPhy->CR_sigma;
    const real sigma_diff_perp = MicroPhy->CR_sigma_perp;
@@ -326,10 +324,12 @@ static real CR_ComputeVdiff( const real sigma_adv,
    vdiff_3 = FABS( vdiff_3 );
 
 // add CR sound speed if CR_VEL_FLX_FLAG is on
-   const real cr_sound = MicroPhy->CR_vel_flx_flag * SQRT( ((real)4.0/(real)9.0) * Ec / rho );
-   vdiff_1 += cr_sound;
-   vdiff_2 += cr_sound;
-   vdiff_3 += cr_sound;
+   if ( MicroPhy->CR_vel_flx_flag ) {
+      const real cr_sound = SQRT( ((real)4.0/(real)9.0) * Ec / rho );
+      vdiff_1 += cr_sound;
+      vdiff_2 += cr_sound;
+      vdiff_3 += cr_sound;
+   }
 
 // return component along flux direction
    if ( fdir == 0 )      return vdiff_1;
@@ -537,11 +537,11 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
          const real sigma_adv_R = CR_ComputeOpacity( g_ConVar, g_CC_B, idx_R, FLU_NXT, dh, MicroPhy );
 
 //       3-3. compute vdiff for the left/right cells
-         const real vmax = MicroPhy->CR_vmax;  // Should be optimized
-         const real vdiff_L = CR_ComputeVdiff( sigma_adv_L, Bx_L, By_L, Bz_L, Ec_L, rho_L, vmax, dh, d, MicroPhy );
-         const real vdiff_R = CR_ComputeVdiff( sigma_adv_R, Bx_R, By_R, Bz_R, Ec_R, rho_R, vmax, dh, d, MicroPhy );
+         const real vdiff_L = CR_ComputeVdiff( sigma_adv_L, Bx_L, By_L, Bz_L, Ec_L, rho_L, dh, d, MicroPhy );
+         const real vdiff_R = CR_ComputeVdiff( sigma_adv_R, Bx_R, By_R, Bz_R, Ec_R, rho_R, dh, d, MicroPhy );
 
 //       4. compute HLLE flux
+         const real vmax = MicroPhy->CR_vmax;
          real flux_E, flux_F[3];
          CR_ComputeHLLEFlux( Ec_L, Ec_R, Fc_L, Fc_R, v_L, v_R, vdiff_L, vdiff_R, vmax, d,
                              flux_E, flux_F );
@@ -573,8 +573,6 @@ void CR_TwoMomentFlux_HalfStep( const real g_ConVar[][ CUBE(FLU_NXT) ],
 //               g_PriVar_Half : Array storing the input cell-centered half-step variables
 //               g_FC_Flux     : Array storing the full-step fluxes (CR_* slots are overwritten)
 //               NFlux         : Stride for accessing g_FC_Flux[]
-//               NSkip_N       : Number of fluxes to skip at the beginning and end in the normal direction
-//               NSkip_T       : Number of fluxes to skip at the beginning and end in the transverse direction
 //               dh            : Cell size
 //               MicroPhy      : Microphysics object
 //
@@ -586,11 +584,11 @@ GPU_DEVICE
 void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_VAR) ],
                                  const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
                                        real g_FC_Flux[][NCOMP_TOTAL_PLUS_MAG][ CUBE(N_FC_FLUX) ],
-                                 const int NFlux, const int NSkip_N, const int NSkip_T,
-                                 const real dh, const MicroPhy_t *MicroPhy )
+                                 const int NFlux, const real dh, const MicroPhy_t *MicroPhy )
 {
    const int  didx_fc[3]   = { 1, N_FC_VAR, SQR(N_FC_VAR) };
    const int  didx_pvar[3] = { 1, N_HF_VAR, SQR(N_HF_VAR) };
+   const int  flux_offset  = 1;  // skip the extra transverse fluxes used only by the CT electric field
 
 // offset from g_FC_Var index to g_PriVar_Half index
    const int fc2pvar_offset = ( N_HF_VAR - N_FC_VAR ) / 2;
@@ -599,43 +597,41 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
    {
       const int faceL = 2*d;        // left face index
       const int faceR = faceL + 1;  // right face index
-      int idx_fc_s[3], idx_flux_e[3];
+      int size_i, size_j, size_k;
+      int i_offset, j_offset, k_offset;
 
       switch ( d )
       {
-         case 0 : idx_fc_s  [0] = NSkip_N;              idx_fc_s  [1] = NSkip_T;              idx_fc_s  [2] = NSkip_T;
-                  idx_flux_e[0] = N_FC_VAR-1-2*NSkip_N; idx_flux_e[1] = N_FC_VAR-2*NSkip_T;   idx_flux_e[2] = N_FC_VAR-2*NSkip_T;
+         case 0 : size_i   = N_FC_VAR-1;              size_j   = N_FC_VAR-2*flux_offset;  size_k   = N_FC_VAR-2*flux_offset;
+                  i_offset = 0;                       j_offset = flux_offset;             k_offset = flux_offset;
                   break;
 
-         case 1 : idx_fc_s  [0] = NSkip_T;              idx_fc_s  [1] = NSkip_N;              idx_fc_s  [2] = NSkip_T;
-                  idx_flux_e[0] = N_FC_VAR-2*NSkip_T;   idx_flux_e[1] = N_FC_VAR-1-2*NSkip_N; idx_flux_e[2] = N_FC_VAR-2*NSkip_T;
+         case 1 : size_i   = N_FC_VAR-2*flux_offset;  size_j   = N_FC_VAR-1;              size_k   = N_FC_VAR-2*flux_offset;
+                  i_offset = flux_offset;             j_offset = 0;                       k_offset = flux_offset;
                   break;
 
-         case 2 : idx_fc_s  [0] = NSkip_T;              idx_fc_s  [1] = NSkip_T;              idx_fc_s  [2] = NSkip_N;
-                  idx_flux_e[0] = N_FC_VAR-2*NSkip_T;   idx_flux_e[1] = N_FC_VAR-2*NSkip_T;   idx_flux_e[2] = N_FC_VAR-1-2*NSkip_N;
+         case 2 : size_i   = N_FC_VAR-2*flux_offset;  size_j   = N_FC_VAR-2*flux_offset;  size_k   = N_FC_VAR-1;
+                  i_offset = flux_offset;             j_offset = flux_offset;             k_offset = 0;
                   break;
       } // switch ( d )
 
-      const int size_ij = idx_flux_e[0]*idx_flux_e[1];
+      const int size_ij = size_i*size_j;
 
-      CGPU_LOOP( idx, idx_flux_e[0]*idx_flux_e[1]*idx_flux_e[2] )
+      CGPU_LOOP( idx, size_i*size_j*size_k )
       {
 //       flux index
-         const int i_flux   = idx % idx_flux_e[0];
-         const int j_flux   = idx % size_ij / idx_flux_e[0];
-         const int k_flux   = idx / size_ij;
+         const int i_flux   = idx % size_i           + i_offset;
+         const int j_flux   = idx % size_ij / size_i + j_offset;
+         const int k_flux   = idx / size_ij          + k_offset;
          const int idx_flux = IDX321( i_flux, j_flux, k_flux, NFlux, NFlux );
 
 //       face-centered variable index for accessing g_FC_Var
-         const int i_fc     = i_flux + idx_fc_s[0];
-         const int j_fc     = j_flux + idx_fc_s[1];
-         const int k_fc     = k_flux + idx_fc_s[2];
-         const int idx_fc   = IDX321( i_fc, j_fc, k_fc, N_FC_VAR, N_FC_VAR );
+         const int idx_fc   = IDX321( i_flux, j_flux, k_flux, N_FC_VAR, N_FC_VAR );
 
 //       get left and right cell indices for g_PriVar_Half to calculate vdiff
-         const int i_pvar   = i_fc + fc2pvar_offset;
-         const int j_pvar   = j_fc + fc2pvar_offset;
-         const int k_pvar   = k_fc + fc2pvar_offset;
+         const int i_pvar   = i_flux + fc2pvar_offset;
+         const int j_pvar   = j_flux + fc2pvar_offset;
+         const int k_pvar   = k_flux + fc2pvar_offset;
          const int idx_pvar = IDX321( i_pvar, j_pvar, k_pvar, N_HF_VAR, N_HF_VAR );
          const int idx_pvar_L = idx_pvar;
          const int idx_pvar_R = idx_pvar + didx_pvar[d];
@@ -673,11 +669,11 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
          const real sigma_adv_R = CR_ComputeOpacity( g_PriVar_Half, g_PriVar_Half+MAG_OFFSET, idx_pvar_R, N_HF_VAR, dh, MicroPhy );
 
 //       3-3. compute vdiff for the left/right cells
-         const real vmax = MicroPhy->CR_vmax;  // Should be optimized
-         const real vdiff_L = CR_ComputeVdiff( sigma_adv_L, Bx_L, By_L, Bz_L, Ec_cc_L, rho_cc_L, vmax, dh, d, MicroPhy );
-         const real vdiff_R = CR_ComputeVdiff( sigma_adv_R, Bx_R, By_R, Bz_R, Ec_cc_R, rho_cc_R, vmax, dh, d, MicroPhy );
+         const real vdiff_L = CR_ComputeVdiff( sigma_adv_L, Bx_L, By_L, Bz_L, Ec_cc_L, rho_cc_L, dh, d, MicroPhy );
+         const real vdiff_R = CR_ComputeVdiff( sigma_adv_R, Bx_R, By_R, Bz_R, Ec_cc_R, rho_cc_R, dh, d, MicroPhy );
 
 //       4. compute HLLE flux
+         const real vmax = MicroPhy->CR_vmax;
          real flux_E, flux_F[3];
          CR_ComputeHLLEFlux( Ec_L, Ec_R, Fc_L, Fc_R, v_L, v_R, vdiff_L, vdiff_R, vmax, d,
                              flux_E, flux_F );
@@ -688,7 +684,7 @@ void CR_TwoMomentFlux_FullStep( const real g_FC_Var[][NCOMP_TOTAL_PLUS_MAG][ CUB
          g_FC_Flux[d][CR_F2][idx_flux] = flux_F[1];
          g_FC_Flux[d][CR_F3][idx_flux] = flux_F[2];
 
-      } // CGPU_LOOP( idx, idx_flux_e[0]*idx_flux_e[1]*idx_flux_e[2] )
+      } // CGPU_LOOP( idx, size_i*size_j*size_k )
    } // for (int d=0; d<3; d++)
 
 
@@ -774,16 +770,14 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
       grad_pc[n] *= _dh / vmax;
    }
 
-// 5-2. streaming opacity and velocity (see Note 6)
+// 5-2. add the streaming velocity (see Note 6)
    real sigma_adv_para, v_adv[3];
-   CR_UpdateStreaming_OneCell( g_ConVar_In[CR_E][idx_in], g_ConVar_In[DENS][idx_in], Bx, By, Bz,
-                               grad_pc, vmax, sigma_adv_para, v_adv, MicroPhy );
-
-// 5-3. add the streaming velocity
    real vtot1 = v1;
    real vtot2 = v2;
    real vtot3 = v3;
    if ( CR_stream ) {
+      CR_UpdateStreaming_OneCell( g_ConVar_In[CR_E][idx_in], g_ConVar_In[DENS][idx_in], Bx, By, Bz,
+                                  grad_pc, sigma_adv_para, v_adv, MicroPhy );
       vtot1 += v_adv[0];
       vtot2 += v_adv[1];
       vtot3 += v_adv[2];
@@ -876,18 +870,20 @@ void CR_TwoMomentSource_HalfStep( real OneCell[NCOMP_TOTAL_PLUS_MAG],
 
 // 11. compute perpendicular work ec_source = v_perp*grad(Pc)
 #  ifdef MHD
-   real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
-   RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
+   if ( CR_Ec_source ) {
+      real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
+      RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
 
-// compute perpendicular gas velocity (t^n, see Note 4)
-   const real rho_n = g_ConVar_In[DENS][idx_in];
-   real v1_B = g_ConVar_In[MOMX][idx_in] / rho_n;
-   real v2_B = g_ConVar_In[MOMY][idx_in] / rho_n;
-   real v3_B = g_ConVar_In[MOMZ][idx_in] / rho_n;
-   RotateVec( sint, cost, sinp, cosp, v1_B, v2_B, v3_B );
+//    compute perpendicular gas velocity (t^n, see Note 4)
+      const real rho_n = g_ConVar_In[DENS][idx_in];
+      real v1_B = g_ConVar_In[MOMX][idx_in] / rho_n;
+      real v2_B = g_ConVar_In[MOMY][idx_in] / rho_n;
+      real v3_B = g_ConVar_In[MOMZ][idx_in] / rho_n;
+      RotateVec( sint, cost, sinp, cosp, v1_B, v2_B, v3_B );
 
-   const real ec_source = v2_B * dpcdy_B + v3_B * dpcdz_B;
-   if ( CR_Ec_source )   new_ec += dt_source * ec_source;  // TODO: Wrap this step in if ( CR_Ec_source )
+      const real ec_source = v2_B * dpcdy_B + v3_B * dpcdz_B;
+      new_ec += dt_source * ec_source;
+   }
 #  endif
 
 // 12. back-reaction to gas momentum and energy
@@ -1014,16 +1010,14 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
          grad_pc[n] *= _dh / vmax;
       }
 
-//    5-2. streaming opacity and velocity (see Note 6)
+//    5-2. add the streaming velocity (see Note 6)
       real sigma_adv_para, v_adv[3];
-      CR_UpdateStreaming_OneCell( g_PriVar_Half[CR_E][idx_pvar], g_PriVar_Half[DENS][idx_pvar], Bx, By, Bz,
-                                  grad_pc, vmax, sigma_adv_para, v_adv, MicroPhy );
-
-//    5-3. add the streaming velocity
       real vtot1 = v1;
       real vtot2 = v2;
       real vtot3 = v3;
       if ( CR_stream ) {
+         CR_UpdateStreaming_OneCell( g_PriVar_Half[CR_E][idx_pvar], g_PriVar_Half[DENS][idx_pvar], Bx, By, Bz,
+                                     grad_pc, sigma_adv_para, v_adv, MicroPhy );
          vtot1 += v_adv[0];
          vtot2 += v_adv[1];
          vtot3 += v_adv[2];
@@ -1116,17 +1110,19 @@ void CR_TwoMomentSource_FullStep( const real g_PriVar_Half[][ CUBE(FLU_NXT) ],
 
 //    11. compute perpendicular work ec_source = v_perp*grad(Pc)
 #     ifdef MHD
-      real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
-      RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
+      if ( CR_Ec_source ) {
+         real dpcdx_B = grad_pc[0], dpcdy_B = grad_pc[1], dpcdz_B = grad_pc[2];
+         RotateVec( sint, cost, sinp, cosp, dpcdx_B, dpcdy_B, dpcdz_B );
 
-//    compute perpendicular gas velocity (half-step primitive, see Note 4)
-      real v1_B = g_PriVar_Half[1][idx_pvar];
-      real v2_B = g_PriVar_Half[2][idx_pvar];
-      real v3_B = g_PriVar_Half[3][idx_pvar];
-      RotateVec( sint, cost, sinp, cosp, v1_B, v2_B, v3_B );
+//       compute perpendicular gas velocity (half-step primitive, see Note 4)
+         real v1_B = g_PriVar_Half[1][idx_pvar];
+         real v2_B = g_PriVar_Half[2][idx_pvar];
+         real v3_B = g_PriVar_Half[3][idx_pvar];
+         RotateVec( sint, cost, sinp, cosp, v1_B, v2_B, v3_B );
 
-      const real ec_source = v2_B * dpcdy_B + v3_B * dpcdz_B;
-      if ( CR_Ec_source )   new_ec += dt * ec_source;  // TODO: Wrap this step in if ( CR_Ec_source )
+         const real ec_source = v2_B * dpcdy_B + v3_B * dpcdz_B;
+         new_ec += dt * ec_source;
+      }
 #     endif
 
 //    12. back-reaction to gas momentum and energy
