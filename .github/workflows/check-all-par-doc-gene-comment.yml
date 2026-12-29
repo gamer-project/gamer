@@ -52,10 +52,10 @@ jobs:
           body-includes: '<!-- check-all-parameters-doc-generation -->'
 
       - name: Check whether comment needs update
+        id: comment-change
         if: |
           steps.download-report.outcome == 'success' &&
           steps.find-pr.outputs.number != ''
-        id: comment-change
         env:
           COMMENT_BODY: ${{ steps.find-comment.outputs.comment-body }}
         run: |
