@@ -1,0 +1,77 @@
+name: Check all parameters doc generation comment
+
+on:
+  workflow_run:
+    workflows:
+      - Check all parameters doc generation
+    types:
+      - completed
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  check-all-parameters-generation-comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download execution report
+        id: download-report
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: workflow-report-checkAll
+          path: .
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # https://infra.apache.org/github-actions-workflow-run.html
+      - name: Find associated PR
+        id: find-pr
+        if: steps.download-report.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          PR=$(gh pr list -R "$REPO" --state open --search "$HEAD_SHA" \
+             --json number,headRefOid \
+             --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -n1)
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Find existing PR comment
+        id: find-comment
+        if: |
+          steps.download-report.outcome == 'success' &&
+          steps.find-pr.outputs.number != ''
+        uses: peter-evans/find-comment@v4
+        with:
+          issue-number: ${{ steps.find-pr.outputs.number }}
+          comment-author: 'github-actions[bot]'
+          body-includes: '<!-- check-all-parameters-doc-generation -->'
+
+      - name: Check whether comment needs update
+        if: |
+          steps.download-report.outcome == 'success' &&
+          steps.find-pr.outputs.number != ''
+        id: comment-change
+        env:
+          COMMENT_BODY: ${{ steps.find-comment.outputs.comment-body }}
+        run: |
+          printf '%s' "$COMMENT_BODY" > old_comment.log
+
+          if diff old_comment.log report_checkAll.log >/dev/null; then
+            echo "should_update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_update=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update PR comment
+        if: steps.comment-change.outputs.should_update == 'true'
+        uses: peter-evans/create-or-update-comment@v5
+        with:
+          issue-number: ${{ steps.find-pr.outputs.number }}
+          comment-id: ${{ steps.find-comment.outputs.comment-id }}
+          edit-mode: replace
+          body-path: report_checkAll.log
