@@ -4,8 +4,8 @@
 
 
 
-void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGroup, int &Che_GPU_NPGroup,
-                       int &Src_GPU_NPGroup );
+void CUAPI_SetMemSize( int &GPU_NStream, int &GPU_NSM, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGroup,
+                       int &Che_GPU_NPGroup, int &Src_GPU_NPGroup );
 int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src_NPG, const int GPU_NStream );
 void CUAPI_MemFree_Fluid( const int GPU_NStream );
 #ifdef GRAVITY
@@ -33,6 +33,8 @@ void CUAPI_MemAllocate()
    int CHE_GPU_NPGROUP = NULL_INT;
 #  endif
 
+   int GPU_NSM = -1;
+
    const bool AutoNPG_Flu = ( FLU_GPU_NPGROUP <= 0 );
    const bool AutoNPG_Pot = ( POT_GPU_NPGROUP <= 0 );
    const bool AutoNPG_Che = ( CHE_GPU_NPGROUP <= 0 );
@@ -43,7 +45,7 @@ void CUAPI_MemAllocate()
       int Status = GAMER_SUCCESS;
 
 //    set parameters related to GPU memory allocation
-      CUAPI_SetMemSize( GPU_NSTREAM, FLU_GPU_NPGROUP, POT_GPU_NPGROUP, CHE_GPU_NPGROUP, SRC_GPU_NPGROUP );
+      CUAPI_SetMemSize( GPU_NSTREAM, GPU_NSM, FLU_GPU_NPGROUP, POT_GPU_NPGROUP, CHE_GPU_NPGROUP, SRC_GPU_NPGROUP );
 
 
 //    allocate memory for all GPU solvers

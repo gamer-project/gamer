@@ -11,13 +11,14 @@
 //                --> GPU_NSTREAM, *_GPU_NPGROUP
 //
 // Parameter   :  GPU_NStream     : Number of streams for the asynchronous memory copy in GPU
+//                GPU_NSM         : Number of streaming multiprocesses to be used in GPU
 //                Flu_GPU_NPGroup : Number of patch groups sent into GPU simultaneously for the fluid solver
 //                Pot_GPU_NPGroup : Number of patch groups sent into GPU simultaneously for the Poisson solver
 //                Che_GPU_NPGroup : Number of patch groups sent into GPU simultaneously for the Grackle solver
 //                Src_GPU_NPGroup : Number of patch groups sent into GPU simultaneously for the source-term solver
 //-------------------------------------------------------------------------------------------------------
-void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGroup, int &Che_GPU_NPGroup,
-                       int &Src_GPU_NPGroup )
+void CUAPI_SetMemSize( int &GPU_NStream, int &GPU_NSM, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGroup,
+                       int &Che_GPU_NPGroup, int &Src_GPU_NPGroup )
 {
 
    if ( MPI_Rank == 0 )    Aux_Message( stdout, "%s ...\n", __FUNCTION__ );
@@ -103,55 +104,57 @@ void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGr
 
 
 // (2) XXX_GPU_NPGROUP
+   if ( GPU_NSM <= 0 )   GPU_NSM = DeviceProp.multiProcessorCount;
+
 // (2-1) FLU_GPU_NPGROUP
    if ( Flu_GPU_NPGroup <= 0 )
    {
 #     if   ( MODEL == HYDRO )
 #        if   ( GPU_ARCH == FERMI )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == KEPLER )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == MAXWELL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == PASCAL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == VOLTA )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == TURING )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == AMPERE )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == ADA_LOVELACE )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == HOPPER )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == BLACKWELL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        else
 #        error : UNKNOWN GPU_ARCH !!
 #        endif
 
 #     elif ( MODEL == ELBDM )
 #        if   ( GPU_ARCH == FERMI )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == KEPLER )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == MAXWELL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == PASCAL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == VOLTA )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == TURING )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == AMPERE )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == ADA_LOVELACE )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == HOPPER )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        elif ( GPU_ARCH == BLACKWELL )
-         Flu_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+         Flu_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #        else
 #        error : UNKNOWN GPU_ARCH !!
 #        endif
@@ -167,25 +170,25 @@ void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGr
    if ( Pot_GPU_NPGroup <= 0 )
    {
 #     if   ( GPU_ARCH == FERMI )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == KEPLER )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == MAXWELL )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == PASCAL )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == VOLTA )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == TURING )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == AMPERE )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == ADA_LOVELACE )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == HOPPER )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == BLACKWELL )
-      Pot_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Pot_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     else
 #     error : UNKNOWN GPU_ARCH !!
 #     endif
@@ -199,25 +202,25 @@ void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGr
    if ( Che_GPU_NPGroup <= 0 )
    {
 #     if   ( GPU_ARCH == FERMI )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == KEPLER )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == MAXWELL )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == PASCAL )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == VOLTA )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == TURING )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == AMPERE )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == ADA_LOVELACE )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == HOPPER )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == BLACKWELL )
-      Che_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Che_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     else
 #     error : UNKNOWN GPU_ARCH !!
 #     endif
@@ -230,25 +233,25 @@ void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGr
    if ( Src_GPU_NPGroup <= 0 )
    {
 #     if   ( GPU_ARCH == FERMI )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == KEPLER )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == MAXWELL )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == PASCAL )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == VOLTA )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == TURING )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == AMPERE )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == ADA_LOVELACE )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == HOPPER )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     elif ( GPU_ARCH == BLACKWELL )
-      Src_GPU_NPGroup = 1*GPU_NStream*DeviceProp.multiProcessorCount;
+      Src_GPU_NPGroup = 1*GPU_NStream*GPU_NSM;
 #     else
 #     error : UNKNOWN GPU_ARCH !!
 #     endif
@@ -259,6 +262,8 @@ void CUAPI_SetMemSize( int &GPU_NStream, int &Flu_GPU_NPGroup, int &Pot_GPU_NPGr
 
 // check
    if ( GPU_NStream < 1 )  Aux_Error( ERROR_INFO, "GPU_NSTREAM (%d) < 1 !!\n", GPU_NStream );
+
+   if ( GPU_NSM < 1 )  Aux_Error( ERROR_INFO, "GPU_NSM (%d) < 1 !!\n", GPU_NSM );
 
    if ( Flu_GPU_NPGroup % GPU_NStream != 0 )
       Aux_Error( ERROR_INFO, "FLU_GPU_NPGROUP (%d) %% GPU_NSTREAM (%d) != 0 !!\n",
