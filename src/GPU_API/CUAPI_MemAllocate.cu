@@ -64,31 +64,47 @@ void CUAPI_MemAllocate()
 #     endif
 
 
-//    reduce GPU_NSTREAM when running out of GPU global memory
+//    reduce GPU_NSTREAM or GPU_NSM when running out of GPU global memory
       if ( Status == GAMER_SUCCESS )   break;
       else
       {
+//       free memory to avoid leakage
+         CUAPI_MemFree_Fluid( GPU_NSTREAM );
+#        ifdef GRAVITY
+         CUAPI_MemFree_PoissonGravity();
+#        endif
+
+//       set *_GPU_NPGROUP<=0 if they are not fixed manually so that they can be reset by CUAPI_SetMemSize() later
+         if ( AutoNPG_Flu )   FLU_GPU_NPGROUP = -1;
+         if ( AutoNPG_Pot )   POT_GPU_NPGROUP = -1;
+         if ( AutoNPG_Che )   CHE_GPU_NPGROUP = -1;
+         if ( AutoNPG_Src )   SRC_GPU_NPGROUP = -1;
+
+//       reduce GPU_NSTREAM first
          if ( GPU_NSTREAM > 1 )
          {
-//          free memory to avoid leakage
-            CUAPI_MemFree_Fluid( GPU_NSTREAM );
-#           ifdef GRAVITY
-            CUAPI_MemFree_PoissonGravity();
-#           endif
-
             const int NStreamOld = GPU_NSTREAM;
             GPU_NSTREAM /= 2;
-
-//          set *_GPU_NPGROUP<=0 if they are not fixed manually so that they can be reset by CUAPI_SetMemSize() later
-            if ( AutoNPG_Flu )   FLU_GPU_NPGROUP = -1;
-            if ( AutoNPG_Pot )   POT_GPU_NPGROUP = -1;
-            if ( AutoNPG_Che )   CHE_GPU_NPGROUP = -1;
-            if ( AutoNPG_Src )   SRC_GPU_NPGROUP = -1;
-
 
             if ( MPI_Rank == 0 )
                Aux_Message( stderr, "WARNING : CUDA out of memory --> reducing GPU_NSTREAM from %d to %d automatically\n",
                             NStreamOld, GPU_NSTREAM );
+         }
+
+//       reduce GPU_NSM when GPU_NSTREAM = 1
+//       --> when OpenMP is enabled, *_GPU_NPGROUP (= GPU_NSM) must be greater than OMP_NTHREAD
+#        ifdef OPENMP
+         else if ( GPU_NSM >= 2 * OMP_NTHREAD )
+#        else
+         else if ( GPU_NSM > 1 )
+#        endif
+         {
+            const int NSM_Old = GPU_NSM;
+            GPU_NSM /= 2;
+
+            if ( MPI_Rank == 0 )
+               Aux_Message( stderr, "WARNING : CUDA out of memory --> reducing GPU_NSM from %d to %d automatically\n",
+                            NSM_Old, GPU_NSM );
          }
 
          else
