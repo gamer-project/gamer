@@ -76,7 +76,7 @@ int CUAPI_MemAllocate_PoissonGravity( const int Pot_NPG )
    TotalSize += ExtPot_MemSize;
 
    if ( MPI_Rank == 0 )
-      Aux_Message( stdout, "NOTE : total memory requirement in GPU Poisson and gravity solver = %ld MB\n",
+      Aux_Message( stdout, "NOTE : total memory requirement per CPU process in GPU Poisson and gravity solver = %ld MB\n",
                    TotalSize/(1<<20) );
 
 
