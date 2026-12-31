@@ -86,6 +86,37 @@ static void SetJetDirection( const double TimeNew, const int lv, const int FluSg
 
 
 
+// Problem-specific data structures and helper functions
+// =======================================================================================
+// Per-cell reset flags and per-BH net changes (binary merger).
+struct CM_ResetInfo
+{
+   unsigned int AccretionReset, JetReset;
+   double Change[2][NCOMP_FLUID];
+   double dEkin[2], dEint[2];
+};
+
+static double CM_KineticEnergy( const real fluid[] )
+{
+   return 0.5*( SQR((double)fluid[MOMX]) + SQR((double)fluid[MOMY]) +
+                SQR((double)fluid[MOMZ]) ) / fluid[DENS];
+}
+
+static void CM_RecordChange( CM_ResetInfo &Info, const int c, const real before[],
+                             const real after[], const double weight )
+{
+   for (int v=0; v<NCOMP_FLUID; v++)
+      Info.Change[c][v] += weight*((double)after[v] - before[v]);
+
+   const double dEk = CM_KineticEnergy(after) - CM_KineticEnergy(before);
+   Info.dEkin[c] += weight*dEk;
+   // Magnetic energy is unchanged during both operations.
+   Info.dEint[c] += weight*((double)after[ENGY] - before[ENGY] - dEk);
+}
+// =======================================================================================
+
+
+
 //-------------------------------------------------------------------------------------------------------
 // Function    :  BH_accretion_rate
 // Description :  Calculate the black hole accretion rate
@@ -140,12 +171,13 @@ void BH_accretion_rate( const int mode, double *Mdot_tot, double *Mdot_hot, doub
 
 
 //-------------------------------------------------------------------------------------------------------
-// Function    :  Flu_ResetByUser_Func_ClusterMerger
+// Function    :  Flu_ResetByUser_Func_ClusterMerger_Impl
 // Description :  Function to reset the fluid field in the cluster merger problem
 //
-// Note        :  1. Invoked by Flu_ResetByUser_API_ClusterMerger() and Hydro_Init_ByFunction_AssignData() using the
-//                   function pointer "Flu_ResetByUser_Func_Ptr"
-//                   --> This function pointer is reset by Init_TestProb_Hydro_ClusterMerger()
+// Note        :  1. Invoked directly by Flu_ResetByUser_API_ClusterMerger() and indirectly
+//                   by Hydro_Init_ByFunction_AssignData() through the function pointer
+//                   "Flu_ResetByUser_Func_Ptr" and Flu_ResetByUser_Func_ClusterMerger()
+//                   --> This function pointer is set by Init_TestProb_Hydro_ClusterMerger()
 //                   --> Hydro_Init_ByFunction_AssignData(): constructing initial condition
 //                       Flu_ResetByUser_API_ClusterMerger(): after each update
 //                2. Input fluid[] stores the original values
@@ -160,42 +192,71 @@ void BH_accretion_rate( const int mode, double *Mdot_tot, double *Mdot_hot, doub
 //                dt       : Time interval to advance solution
 //                lv       : Target refinement level
 //                AuxArray : Auxiliary array
+//                Info     : Per-cell reset flags and per-BH changes
 //
 // Return      :  0 : This cell has not been reset
 //                1 : This cell has been reset by cluster 1
 //                2 : This cell has been reset by cluster 2
+//                3 : This cell has been reset by both clusters
 //-------------------------------------------------------------------------------------------------------
-int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const double x, const double y, const double z,
-                                        const double Time, const double dt, const int lv, double AuxArray[] )
+static int Flu_ResetByUser_Func_ClusterMerger_Impl( real fluid[], const double Emag, const double x, const double y, const double z,
+                                                    const double Time, const double dt, const int lv, double AuxArray[],
+                                                    CM_ResetInfo &Info )
 {
 
    const double Pos[3] = { x, y, z };
 
 // (1) SMBH Accretion
-   const double V_dep = 4.0 / 3.0 * M_PI * CUBE( R_dep ); // the volume to remove gas
-   double D_dep[Merger_Coll_NumBHs]; // the density need to be removed
+// Combine depletion requests and share available gas proportionally.
+   const double V_dep = 4.0 / 3.0 * M_PI * CUBE(R_dep);
+   double D_dep[2] = { 0.0, 0.0 };
+   double D_dep_tot = 0.0;
+
+   if ( Merger_Coll_NumBHs < 1 || Merger_Coll_NumBHs > 2 )
+      Aux_Error( ERROR_INFO, "Unsupported number of BHs: %d!\n", Merger_Coll_NumBHs );
 
    for (int c=0; c<Merger_Coll_NumBHs; c++)
    {
-      D_dep[c] = CM_BH_Mdot_tot[c]*dt/V_dep;
-      double r2 = 0.0;
-
-      for (int d=0; d<3; d++)   r2 += SQR( Pos[d] - CM_ClusterCen[c][d] );
-
-      if ( r2 <= SQR(R_dep) )
+      if ( DIST_SQR_3D(Pos, CM_ClusterCen[c]) <= SQR(R_dep) )
       {
-         const real dens_old = fluid[DENS];
-         fluid[DENS] -= (real)D_dep[c];
+         D_dep[c] = CM_BH_Mdot_tot[c]*dt/V_dep;
+         D_dep_tot += D_dep[c];
+      }
+   }
 
-         if ( fluid[DENS] < MIN_DENS )  fluid[DENS] = MIN_DENS;
+   if ( D_dep_tot > 0.0 )
+   {
+      const real dens_old = fluid[DENS];
+      const double DepRatioFloor = 0.1;
+      const double dens_floor = FMAX( (double)MIN_DENS, DepRatioFloor*(double)dens_old );
+      const double D_available = FMAX( 0.0, (double)dens_old - dens_floor);
+      const double D_remove = FMIN( D_dep_tot, D_available );
 
-         const real DepRatio = fluid[DENS] / dens_old;
+      const real dens_new = ( D_remove > 0.0 )
+                           ? (real)FMAX( dens_floor, (double)dens_old - D_remove )
+                           : dens_old;
+
+      if ( dens_new < dens_old )
+      {
+         real before[NCOMP_FLUID];
+         for (int v=0; v<NCOMP_FLUID; v++)   before[v] = fluid[v];
+
+         fluid[DENS] = dens_new;
+         const double DepRatio = (double)dens_new/dens_old;
          fluid[MOMX] *= DepRatio;
          fluid[MOMY] *= DepRatio;
          fluid[MOMZ] *= DepRatio;
          fluid[ENGY] *= DepRatio;
-      } // if ( r2[c] <= SQR(R_dep) )
-   } // for (int c=0; c<Merger_Coll_NumBHs; c++)
+
+//       Attribute the actual changes to each contributing BH.
+         for (int c=0; c<Merger_Coll_NumBHs; c++)
+         {
+            if ( D_dep[c] <= 0.0 )   continue;
+            Info.AccretionReset |= (1u << c);
+            CM_RecordChange( Info, c, before, fluid, D_dep[c]/D_dep_tot );
+         }
+      }
+   }
 
 
 // (2) Jet Feedback
@@ -203,7 +264,6 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
    double Dis_c2m, Vec_c2m[3];
    real   EngySin;
    int    status_overlap, n_jet;
-   int    which_cluster = 0;
 
    if ( if_overlap )
    {
@@ -233,7 +293,10 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
 
       if ( Jet_dh <= Jet_HalfHeight[c]  &&  Jet_dr <= Jet_Radius[c] )
       {
-         which_cluster += c+1;
+//       Track jet feedback independently of accretion.
+         Info.JetReset |= (1u << c);
+         real before[NCOMP_FLUID];
+         for (int v=0; v<NCOMP_FLUID; v++)   before[v] = fluid[v];
 
          const bool Check_MinEint_No = false;
 
@@ -283,15 +346,25 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
 
          fluid[ENGY]  = (real)0.5*( SQR(fluid[MOMX]) + SQR(fluid[MOMY]) + SQR(fluid[MOMZ]) ) / fluid[DENS] +
                         eint_old + Emag;
+
+         CM_RecordChange( Info, c, before, fluid, 1.0 );
       } // if ( Jet_dh <= Jet_HalfHeight[c]  &&  Jet_dr <= Jet_Radius[c] )
    } // for (int c=status_overlap; c<(n_jet+status_overlap); c++)
 
-   if ( which_cluster >= 3 )   Aux_Error( ERROR_INFO, "which_cluster (%d) >= 3!\n", which_cluster );
+   if ( Info.JetReset >= 3u )   Aux_Error( ERROR_INFO, "Multiple jets reset the same cell!\n" );
 
-   return which_cluster;
+   return (int)(Info.AccretionReset | Info.JetReset);
 
+} // FUNCTION : Flu_ResetByUser_Func_ClusterMerger_Impl
+
+
+// Callback function registered via Flu_ResetByUser_Func_Ptr.
+int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const double x, const double y, const double z,
+                                        const double Time, const double dt, const int lv, double AuxArray[] )
+{
+   CM_ResetInfo Info = {};
+   return Flu_ResetByUser_Func_ClusterMerger_Impl( fluid, Emag, x, y, z, Time, dt, lv, AuxArray, Info );
 } // FUNCTION : Flu_ResetByUser_Func_ClusterMerger
-
 
 
 //-------------------------------------------------------------------------------------------------------
@@ -302,7 +375,7 @@ int Flu_ResetByUser_Func_ClusterMerger( real fluid[], const double Emag, const d
 //                2. Invoked using the function pointer "Flu_ResetByUser_API_Ptr"
 //                   --> This function pointer is reset by Init_TestProb_Hydro_ClusterMerger()
 //                3. Currently does not work with "OPT__OVERLAP_MPI"
-//                4. Invoke Flu_ResetByUser_Func_ClusterMerger() directly
+//                4. Invoke Flu_ResetByUser_Func_ClusterMerger_Impl() directly
 //                5. Currently, CM_Jet_Pdot (the jet change in momentum), P_inj (the injected
 //                   momentum) and eps_m (the fraction of total energy that goes into the thermal
 //                   energy) do not participate in any calculations.
@@ -631,7 +704,6 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
 #     pragma omp parallel for schedule( static )
       for (int PID=0; PID<amr->NPatchComma[lv][1]; PID++)
       {
-         int Reset = 0;
          const double x0 = amr->patch[0][lv][PID]->EdgeL[0] + 0.5*dh;
          const double y0 = amr->patch[0][lv][PID]->EdgeL[1] + 0.5*dh;
          const double z0 = amr->patch[0][lv][PID]->EdgeL[2] + 0.5*dh;
@@ -639,15 +711,10 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
          for (int k=0; k<PS1; k++)  {  const double z = z0 + k*dh;
          for (int j=0; j<PS1; j++)  {  const double y = y0 + j*dh;
          for (int i=0; i<PS1; i++)  {  const double x = x0 + i*dh;
-            real fluid[NCOMP_TOTAL], fluid_old[NCOMP_TOTAL];
+            real fluid[NCOMP_TOTAL];
 
             for (int v=0; v<NCOMP_TOTAL; v++)
-            {
                fluid[v] = amr->patch[FluSg][lv][PID]->fluid[v][k][j][i];
-
-//             backup the unmodified values since we want to record the amount of sunk variables removed at the maximum level
-               fluid_old[v] = fluid[v];
-            }
 
 #           ifdef MHD
             const real Emag = MHD_GetCellCenteredBEnergyInPatch( lv, PID, i, j, k, MagSg );
@@ -655,11 +722,14 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
             const real Emag = (real)0.0;
 #           endif
 
-//          reset this cell
-            if ( CurrentMaxLv )   Reset = Flu_ResetByUser_Func_ClusterMerger( fluid, Emag, x, y, z, TimeNew, dt, lv, NULL );
+//          Reset and write back every cell affected by accretion or jet feedback.
+            CM_ResetInfo Info = {};
+            if ( CurrentMaxLv )
+               Flu_ResetByUser_Func_ClusterMerger_Impl( fluid, Emag, x, y, z, TimeNew, dt, lv, NULL, Info );
 
-//          operations necessary only when this cell has been reset
-            if ( Reset != 0 )
+            const unsigned int ModifiedMask = Info.AccretionReset | Info.JetReset;
+
+            if ( ModifiedMask != 0u )
             {
 #              if ( MODEL == HYDRO  &&  !defined SRHD )
 //             abort the program instead of applying a density floor
@@ -685,35 +755,33 @@ void Flu_ResetByUser_API_ClusterMerger( const int lv, const int FluSg, const int
 #              endif
 #              endif // if ( MODEL == HYDRO  &&  !defined SRHD )
 
-//             record the amount of sunk variables removed at the maximum level
-               if ( CurrentMaxLv )
+//             Accumulate each BH's net source terms without double counting.
+//             Numerical energy-floor corrections are excluded from BH source statistics here.
+#              pragma omp critical
                {
-                  const real Ekin_old = (real)0.5*( SQR(fluid_old[MOMX]) + SQR(fluid_old[MOMY]) + SQR(fluid_old[MOMZ]) ) / fluid_old[DENS];
-                  const real Ekin_new = (real)0.5*( SQR(fluid[MOMX]) + SQR(fluid[MOMY]) + SQR(fluid[MOMZ]) ) / fluid[DENS];
-                  const real Eint_old = fluid_old[ENGY] - Ekin_old - Emag;
-                  const real Eint_new = fluid[ENGY]     - Ekin_new - Emag;
-
-#                 pragma omp critical
+                  for (int c=0; c<Merger_Coll_NumBHs; c++)
                   {
-                  const int Reset_m1 = Reset-1;
-                  CM_Bondi_SinkMass   [Reset_m1] += dv *     ( fluid[DENS] - fluid_old[DENS] );
-                  CM_Bondi_SinkMomX   [Reset_m1] += dv *     ( fluid[MOMX] - fluid_old[MOMX] );
-                  CM_Bondi_SinkMomY   [Reset_m1] += dv *     ( fluid[MOMY] - fluid_old[MOMY] );
-                  CM_Bondi_SinkMomZ   [Reset_m1] += dv *     ( fluid[MOMZ] - fluid_old[MOMZ] );
-                  CM_Bondi_SinkMomXAbs[Reset_m1] += dv * FABS( fluid[MOMX] - fluid_old[MOMX] );
-                  CM_Bondi_SinkMomYAbs[Reset_m1] += dv * FABS( fluid[MOMY] - fluid_old[MOMY] );
-                  CM_Bondi_SinkMomZAbs[Reset_m1] += dv * FABS( fluid[MOMZ] - fluid_old[MOMZ] );
-                  CM_Bondi_SinkE      [Reset_m1] += dv *     ( fluid[ENGY] - fluid_old[ENGY] );
-                  CM_Bondi_SinkEk     [Reset_m1] += dv *     ( Ekin_new    - Ekin_old        );
-                  CM_Bondi_SinkEt     [Reset_m1] += dv *     ( Eint_new    - Eint_old        );
-                  CM_Bondi_SinkNCell  [Reset_m1] ++;
+                     if ( (ModifiedMask & (1u << c)) == 0u )   continue;
+                     const double *dU = Info.Change[c];
+
+                     CM_Bondi_SinkMass   [c] += dv*dU[DENS];
+                     CM_Bondi_SinkMomX   [c] += dv*dU[MOMX];
+                     CM_Bondi_SinkMomY   [c] += dv*dU[MOMY];
+                     CM_Bondi_SinkMomZ   [c] += dv*dU[MOMZ];
+                     CM_Bondi_SinkMomXAbs[c] += dv*FABS(dU[MOMX]);
+                     CM_Bondi_SinkMomYAbs[c] += dv*FABS(dU[MOMY]);
+                     CM_Bondi_SinkMomZAbs[c] += dv*FABS(dU[MOMZ]);
+                     CM_Bondi_SinkE      [c] += dv*dU[ENGY];
+                     CM_Bondi_SinkEk     [c] += dv*Info.dEkin[c];
+                     CM_Bondi_SinkEt     [c] += dv*Info.dEint[c];
+                     CM_Bondi_SinkNCell  [c] ++;
                   }
-               } // if ( CurrentMaxLv )
+               }
 
 //             store the reset values
                for (int v=0; v<NCOMP_TOTAL; v++)
                   amr->patch[FluSg][lv][PID]->fluid[v][k][j][i] = fluid[v];
-            } // if ( Reset != 0 )
+            } // if ( ModifiedMask != 0u )
          }}} // i,j,k
       } // for (int PID=0; PID<amr->NPatchComma[lv][1]; PID++)
    } // if ( AGN_feedback )
