@@ -81,6 +81,7 @@ struct KeyInfo_t
 #  ifdef PARTICLE
    long   Par_NPar;                 // amr->Par->NPar_Active_AllRank
    long   Par_NextPUID;             // amr->Par->NextPUID
+   long   Par_NParType[PAR_NTYPE];  // number of active particles of each type (summed over all MPI ranks)
    int    Par_NAttFltStored;        // PAR_NATT_FLT_STORED
    int    Par_NAttIntStored;        // PAR_NATT_INT_STORED
    int    Float8_Par;
