@@ -1,0 +1,79 @@
+name: Check all parameters doc generation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
+    paths:
+      - 'example/test_problem/Template/Input__Parameter'
+      - 'src/Init/Init_Load_Parameter.cpp'
+      - 'tool/wiki/sync_runtime_parameter.py'
+
+permissions:
+  contents: read
+
+jobs:
+  check-all-parameters-generation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+
+      - name: Check changed files
+        id: changed-files
+        if: |
+          github.event_name == 'pull_request' &&
+          github.event.action == 'synchronize'
+        uses: step-security/changed-files@v47
+        with:
+          since_last_remote_commit: true
+          files: |
+            example/test_problem/Template/Input__Parameter
+            src/Init/Init_Load_Parameter.cpp
+            tool/wiki/sync_runtime_parameter.py
+
+      - name: Validate All.md generation
+        id: generate
+        if: |
+          github.event_name == 'workflow_dispatch' ||
+          github.event.action != 'synchronize' ||
+          steps.changed-files.outputs.any_changed == 'true'
+        shell: bash
+        run: |
+          export LOGFILE="$GITHUB_WORKSPACE/report_python.log"
+          cd tool/wiki
+          python --version 1>$LOGFILE 2>&1
+          python sync_runtime_parameter.py 1>>$LOGFILE 2>&1
+
+      - name: Prepare execution report
+        if: always() && steps.generate.outcome != 'skipped'
+        run: |
+          {
+            echo '<!-- check-all-parameters-doc-generation -->'
+            echo '### Check all parameters doc generation'
+            echo
+            echo '- Workflow: check-all-par-doc-gene.yml'
+            echo '- Generation of All.md: **${{ steps.generate.outcome }}**'
+            echo
+            echo '<details>'
+            echo '<summary>Execution details</summary>'
+            echo
+            echo '```text'
+            cat  "$GITHUB_WORKSPACE/report_python.log"
+            echo '```'
+            echo
+            echo '</details>'
+          } > report_checkall.log
+
+      - name: Upload execution report
+        if: always() && steps.generate.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: workflow-report-checkall
+          path: report_checkall.log
+          retention-days: 1

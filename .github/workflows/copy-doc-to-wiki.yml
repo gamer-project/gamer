@@ -2,22 +2,37 @@ name: Copy doc to wiki
 
 on:
   workflow_dispatch:
-  pull_request_target:
-    types:
-      - closed
+  push:
+    branches:
+      - main
+    paths:
+      - 'example/test_problem/Template/Input__Parameter'
+      - 'src/Init/Init_Load_Parameter.cpp'
+      - 'doc/wiki/**'
+      - 'tool/wiki/sync_runtime_parameter.py'
 
 env:
   GIT_AUTHOR_NAME: ${{ github.actor }}
   GIT_AUTHOR_EMAIL: ${{ secrets.MY_EMAIL }}
 
 jobs:
-  job-copy-doc-to-wiki:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+  copy-doc-to-wiki:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v2
-      - name: Copy doc to wiki
+        uses: actions/checkout@v7
+
+      - name: Generate All.md
+        run: |
+          cd tool/wiki
+          python --version
+          python sync_runtime_parameter.py
+
+      - name: Move generated Markdown file
+        run: |
+          mv 'tool/wiki/[Runtime-Parameters]-All.md' doc/wiki/Runtime-Parameters-related
+
+      - name: Sync doc to wiki
         uses: newrelic/wiki-sync-action@main
         with:
           source: doc/wiki
