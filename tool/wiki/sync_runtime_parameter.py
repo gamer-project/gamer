@@ -41,7 +41,7 @@ from urllib.parse import quote
 #====================================================================================================
 # Global constants
 #====================================================================================================
-ALL_PARAM_FILE = "../../example/input/Input__Parameter"
+ALL_PARAM_FILE = "../../example/test_problem/Template/Input__Parameter"
 PARAM_CPP_FILE = "../../src/Init/Init_Load_Parameter.cpp"
 LINK_FILES     = [ "../../doc/wiki/Runtime-Parameters-related/[Runtime-Parameters]-Chemistry-and-Radiation.md",
                    "../../doc/wiki/Runtime-Parameters-related/[Runtime-Parameters]-Cosmology.md",

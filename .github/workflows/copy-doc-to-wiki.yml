@@ -30,7 +30,7 @@ jobs:
 
       - name: Move generated Markdown file
         run: |
-          mv tool/wiki/[Runtime-Parameters]-All.md doc/wiki/Runtime-Parameters-related
+          mv 'tool/wiki/[Runtime-Parameters]-All.md' doc/wiki/Runtime-Parameters-related
 
       - name: Sync doc to wiki
         uses: newrelic/wiki-sync-action@main

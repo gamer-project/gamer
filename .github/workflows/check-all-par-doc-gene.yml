@@ -37,7 +37,7 @@ jobs:
             src/Init/Init_Load_Parameter.cpp
             tool/wiki/sync_runtime_parameter.py
 
-      - name: Generate All.md
+      - name: Validate All.md generation
         id: generate
         if: |
           github.event_name == 'workflow_dispatch' ||
@@ -68,12 +68,12 @@ jobs:
             echo '```'
             echo
             echo '</details>'
-          } > report_checkAll.log
+          } > report_checkall.log
 
       - name: Upload execution report
         if: always() && steps.generate.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
-          name: workflow-report-checkAll
-          path: report_checkAll.log
+          name: workflow-report-checkall
+          path: report_checkall.log
           retention-days: 1

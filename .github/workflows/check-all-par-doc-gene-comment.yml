@@ -21,7 +21,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: workflow-report-checkAll
+          name: workflow-report-checkall
           path: .
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
@@ -61,7 +61,7 @@ jobs:
         run: |
           printf '%s' "$COMMENT_BODY" > old_comment.log
 
-          if diff old_comment.log report_checkAll.log >/dev/null; then
+          if diff old_comment.log report_checkall.log >/dev/null; then
             echo "should_update=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_update=true" >> "$GITHUB_OUTPUT"
@@ -74,4 +74,4 @@ jobs:
           issue-number: ${{ steps.find-pr.outputs.number }}
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
           edit-mode: replace
-          body-path: report_checkAll.log
+          body-path: report_checkall.log
