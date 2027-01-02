@@ -94,13 +94,17 @@ void CUAPI_MemAllocate()
 //       reduce GPU_NSM when GPU_NSTREAM = 1
 //       --> when OpenMP is enabled, *_GPU_NPGROUP (= GPU_NSM) must be greater than OMP_NTHREAD
 #        ifdef OPENMP
-         else if ( GPU_NSM >= 2 * OMP_NTHREAD )
+         else if ( GPU_NSM > OMP_NTHREAD )
 #        else
          else if ( GPU_NSM > 1 )
 #        endif
          {
             const int NSM_Old = GPU_NSM;
             GPU_NSM /= 2;
+
+#           ifdef OPENMP
+            GPU_NSM = MAX( GPU_NSM, OMP_NTHREAD )
+#           endif
 
             if ( MPI_Rank == 0 )
                Aux_Message( stderr, "WARNING : CUDA out of memory --> reducing GPU_NSM from %d to %d automatically\n",
