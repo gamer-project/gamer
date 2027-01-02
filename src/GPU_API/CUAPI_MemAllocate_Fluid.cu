@@ -235,7 +235,7 @@ int CUAPI_MemAllocate_Fluid( const int Flu_NPG, const int Pot_NPG, const int Src
 #  endif
 
    if ( MPI_Rank == 0 )
-      Aux_Message( stdout, "NOTE : total memory requirement in GPU fluid solver = %ld MB\n", TotalSize/(1<<20) );
+      Aux_Message( stdout, "NOTE : total memory requirement per CPU process in GPU fluid solver = %ld MB\n", TotalSize/(1<<20) );
 
 
 // allocate the device memory
